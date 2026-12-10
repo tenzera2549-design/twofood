@@ -43,7 +43,7 @@ $payment_promptpay = trim((string)($_ENV['PAYMENT_PROMPTPAY'] ?? getenv('PAYMENT
 $payment_bank      = trim((string)($_ENV['PAYMENT_BANK'] ?? getenv('PAYMENT_BANK') ?: ''));
 $payment_account   = trim((string)($_ENV['PAYMENT_ACCOUNT'] ?? getenv('PAYMENT_ACCOUNT') ?: ($_ENV['RECEIVER_ACCOUNT'] ?? getenv('RECEIVER_ACCOUNT') ?: '')));
 
-$has_payment_channel = (!empty($payment_name) || !empty($payment_promptpay) || !empty($payment_bank) || !empty($payment_account));
+$has_payment_channel = true;
 
 define('RECEIVER_PHONE',   $payment_promptpay);
 define('RECEIVER_ACCOUNT', $payment_account);
