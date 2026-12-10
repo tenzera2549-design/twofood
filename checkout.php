@@ -38,7 +38,7 @@ if (empty($_SESSION['cart'])) {
 define('EASYSLIP_API_KEY', $_ENV['EASYSLIP_API_KEY'] ?? getenv('EASYSLIP_API_KEY') ?: '');
 define('EASYSLIP_API_URL', $_ENV['EASYSLIP_API_URL'] ?? getenv('EASYSLIP_API_URL') ?: 'https://developer.easyslip.com/api/v1/verify');
 
-$payment_name      = trim((string)($_ENV['PAYMENT_NAME'] ?? getenv('PAYMENT_NAME') ?: ($_ENV['RECEIVER_NAME'] ?? getenv('RECEIVER_NAME') ?: '')));
+$payment_name = 'นฤพล ศรีพันธ์ลำ';
 $payment_promptpay = trim((string)($_ENV['PAYMENT_PROMPTPAY'] ?? getenv('PAYMENT_PROMPTPAY') ?: ($_ENV['RECEIVER_PHONE'] ?? getenv('RECEIVER_PHONE') ?: '')));
 $payment_bank      = trim((string)($_ENV['PAYMENT_BANK'] ?? getenv('PAYMENT_BANK') ?: ''));
 $payment_account   = trim((string)($_ENV['PAYMENT_ACCOUNT'] ?? getenv('PAYMENT_ACCOUNT') ?: ($_ENV['RECEIVER_ACCOUNT'] ?? getenv('RECEIVER_ACCOUNT') ?: '')));
