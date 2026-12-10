@@ -1689,7 +1689,7 @@ $server_timestamp    = $server_now_bkk->getTimestamp();
                         </div>
 
                         <!-- Delivery Option Selector (รับเอง / ให้ไปส่ง) -->
-                        <?php if (DELIVERY_ENABLED): ?>
+                        <?php if (true): ?>
                         <div class="mb-3">
                             <label class="form-label fw-bold text-dark small d-flex align-items-center gap-1.5 mb-2">
                                 <i class="bi bi-geo-alt-fill text-purple"></i> รูปแบบการรับอาหาร <span class="text-danger">*</span>
@@ -2084,7 +2084,7 @@ $server_timestamp    = $server_now_bkk->getTimestamp();
                     </div>
 
                     <!-- Delivery Option Selector (Mobile) -->
-                    <?php if (DELIVERY_ENABLED): ?>
+                   <?php if (true): ?>
                     <div class="mb-3">
                         <label class="mb-input-label d-flex align-items-center gap-1.5 mb-2">
                             <i class="bi bi-geo-alt-fill text-purple"></i> รูปแบบการรับอาหาร <span class="text-danger">*</span>
