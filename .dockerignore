@@ -1,0 +1,13 @@
+.env
+.env.*
+logs/
+uploads/
+backups*/
+scratch/
+test*
+*.sql
+*.zip
+*.bak
+.git
+.gitignore
+

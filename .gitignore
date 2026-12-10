@@ -1,0 +1,22 @@
+# Environment Variables
+.env
+.env.local
+.env.*.local
+.env.example
+
+# Sensitive & Production Exclusion
+logs/
+uploads/
+backups*/
+scratch/
+test*
+*.sql
+*.zip
+*.bak
+
+# Temporary and Cache files
+*.log
+.DS_Store
+Thumbs.db
+
+
