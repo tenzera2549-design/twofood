@@ -891,9 +891,9 @@ require_once 'csrf.php';
 
                     const avatar = document.createElement('div');
                     avatar.className = 'inbox-avatar';
-                    if (item.profile_image) {
+                    if (item.profile_image && item.customer_id) {
                         const img = document.createElement('img');
-                        img.src = 'uploads/profiles/' + encodeURIComponent(item.profile_image);
+                        img.src = 'view_profile_img.php?user_id=' + encodeURIComponent(item.customer_id);
                         img.alt = '';
                         img.onerror = function () {
                             this.onerror = null;

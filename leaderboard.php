@@ -4,6 +4,7 @@ if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
 require_once 'condb.php';
+require_once __DIR__ . '/storage.php';
 $cart_count = 0;
 if (!empty($_SESSION['cart'])) {
     foreach ($_SESSION['cart'] as $qty) { $cart_count += $qty; }
@@ -128,8 +129,8 @@ body::before{content:'';position:fixed;bottom:30px;right:-80px;width:230px;heigh
 <a href="my_orders.php" class="btn-bell"><i class="bi bi-bell-fill"></i></a>
 <?php if(isset($_SESSION['user_id'])): ?>
 <a href="profile.php" class="btn-avatar" style="overflow:hidden;">
-    <?php if (!empty($_SESSION['profile_image']) && file_exists(__DIR__ . '/uploads/profiles/' . $_SESSION['profile_image'])): ?>
-        <img src="uploads/profiles/<?= htmlspecialchars($_SESSION['profile_image']); ?>" style="width:100%;height:100%;object-fit:cover;">
+    <?php if (!empty($_SESSION['profile_image'])): ?>
+        <img src="view_profile_img.php?user_id=<?= (int)$_SESSION['user_id']; ?>" style="width:100%;height:100%;object-fit:cover;" onerror="this.style.display='none';">
     <?php else: ?>
         <?=lbInitials($_SESSION['fullname']??'U');?>
     <?php endif; ?>

@@ -3,6 +3,7 @@ require_once __DIR__ . '/auth_check.php';
 require_login();
 require_once 'condb.php';
 require_once 'csrf.php';
+require_once __DIR__ . '/storage.php';
 
 // คัดลอก QR Code ไปยัง assets/images (ทำครั้งเดียว)
 $qr_src = 'C:/Users/tenze/.gemini/antigravity/brain/465bfad3-ff56-4567-a92b-8d2b78c4b195/.user_uploaded/media_1793880794025_b9d78549.png';
@@ -38,12 +39,12 @@ if (empty($_SESSION['cart'])) {
 define('EASYSLIP_API_KEY', $_ENV['EASYSLIP_API_KEY'] ?? getenv('EASYSLIP_API_KEY') ?: '');
 define('EASYSLIP_API_URL', $_ENV['EASYSLIP_API_URL'] ?? getenv('EASYSLIP_API_URL') ?: 'https://developer.easyslip.com/api/v1/verify');
 
-$payment_name = 'นฤพล ศรีพันธ์ลำ';
+$payment_name      = trim((string)($_ENV['PAYMENT_NAME'] ?? getenv('PAYMENT_NAME') ?: ($_ENV['RECEIVER_NAME'] ?? getenv('RECEIVER_NAME') ?: '')));
 $payment_promptpay = trim((string)($_ENV['PAYMENT_PROMPTPAY'] ?? getenv('PAYMENT_PROMPTPAY') ?: ($_ENV['RECEIVER_PHONE'] ?? getenv('RECEIVER_PHONE') ?: '')));
 $payment_bank      = trim((string)($_ENV['PAYMENT_BANK'] ?? getenv('PAYMENT_BANK') ?: ''));
 $payment_account   = trim((string)($_ENV['PAYMENT_ACCOUNT'] ?? getenv('PAYMENT_ACCOUNT') ?: ($_ENV['RECEIVER_ACCOUNT'] ?? getenv('RECEIVER_ACCOUNT') ?: '')));
 
-$has_payment_channel = true;
+$has_payment_channel = (!empty($payment_name) || !empty($payment_promptpay) || !empty($payment_bank) || !empty($payment_account));
 
 define('RECEIVER_PHONE',   $payment_promptpay);
 define('RECEIVER_ACCOUNT', $payment_account);
@@ -52,14 +53,12 @@ define('RECEIVER_NAME',    $payment_name);
 // ====================================================================
 // ฟังก์ชันตรวจสลิปด้วย EasySlip API (ส่งรูปเป็น Base64)
 // ====================================================================
-function verifySlipWithEasySlip(string $imagePath, float $expectedAmount): array {
-    if (!file_exists($imagePath)) {
-        return ['success' => false, 'message' => 'ไม่พบไฟล์สลิปแล้ว'];
+function verifySlipWithEasySlip(string $imageData, string $mime, float $expectedAmount): array {
+    if ($imageData === '') {
+        return ['success' => false, 'message' => 'ไม่พบข้อมูลไฟล์สลิป'];
     }
 
-    $imageData   = file_get_contents($imagePath);
     $base64Image = base64_encode($imageData);
-    $mime        = mime_content_type($imagePath);
 
     $payload = json_encode([
         'image' => 'data:' . $mime . ';base64,' . $base64Image,
@@ -473,17 +472,17 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                     }
                 }
 
-                // 1.4 สร้างชื่อไฟล์ใหม่แบบสุ่มด้วย bin2hex(random_bytes(16)) + นามสกุลที่ได้จาก MIME ที่ตรวจแล้ว
+                // 1.4 ย่อรูปสลิปในหน่วยความจำและสร้างชื่อไฟล์สุ่มด้วย bin2hex(random_bytes(16))
+                $slip_binary = '';
+                $slip_mime   = 'image/jpeg';
                 if (empty($error) && $detected_ext !== null) {
-                    $slip_image_name = 'slip_' . bin2hex(random_bytes(16)) . '.' . $detected_ext;
-
-                    if (!is_dir('uploads/slips')) {
-                        mkdir('uploads/slips', 0755, true);
-                    }
-
-                    $slip_saved_path = 'uploads/slips/' . $slip_image_name;
-                    if (!move_uploaded_file($tmp_file, $slip_saved_path)) {
-                        $error = 'ไม่สามารถบันทึกไฟล์สลิปได้ กรุณาลองใหม่อีกครั้ง';
+                    $processedSlip = process_private_image_to_memory($tmp_file, $detected_mime, 'slip_', 1200, 82, false);
+                    if (!$processedSlip) {
+                        $error = 'ไม่สามารถประมวลผลไฟล์สลิปได้ กรุณาลองใหม่อีกครั้ง';
+                    } else {
+                        $slip_image_name = $processedSlip['filename'];
+                        $slip_binary     = $processedSlip['binary'];
+                        $slip_mime       = $processedSlip['mime'];
                     }
                 }
             }
@@ -491,17 +490,15 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
             if (empty($error)) {
                 // --- 2. ตรวจสอบสลิปด้วย EasySlip API ---
                 if (EASYSLIP_API_KEY !== 'YOUR_EASYSLIP_API_KEY') {
-                    $verify = verifySlipWithEasySlip($slip_saved_path, (float)$total_amount);
+                    $verify = verifySlipWithEasySlip($slip_binary, $slip_mime, (float)$total_amount);
 
                     if (!$verify['success']) {
                         $order_status    = 'pending';
                         $slip_verify_msg = '⚠️ ' . $verify['message'] . ' — อยู่ระหว่าง Admin ตรวจสอบสลิป';
                         $slip_status     = 'pending_review';
                     } elseif (!$verify['amount_match']) {
-                        @unlink($slip_saved_path);
                         $error = '❌ ยอดเงินในสลิป (' . number_format($verify['slip_amount'], 2) . ' ฿) ไม่ตรงกับยอดที่ต้องชำระ (' . number_format($total_amount, 2) . ' ฿) — กรุณาโอนให้ครบแล้วอัปโหลดใหม่';
                     } elseif (!$verify['account_match']) {
-                        @unlink($slip_saved_path);
                         $error = '❌ สลิปโอนเงินไปยังบัญชีอื่นที่ไม่ใช่ของ TwoFood — กรุณาสแกน QR Code ในหน้านี้เท่านั้น';
                     } else {
                         $order_status    = 'paid';
@@ -514,6 +511,17 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                     $order_status    = 'pending';
                     $slip_verify_msg = '⚠️ Admin จะตรวจสอบสลิปการชำระเงินด้วยตนเอง';
                     $slip_status     = 'pending_review';
+                }
+
+                // อัปโหลดสลิปขึ้น Supabase Storage (private bucket) เมื่อผ่านการตรวจสอบเบื้องต้น
+                $slip_uploaded_to_storage = false;
+                if (empty($error)) {
+                    $uploadRes = storage_upload_bytes(storage_private_bucket(), 'slips/' . $slip_image_name, $slip_binary, $slip_mime);
+                    if (!$uploadRes['success']) {
+                        $error = $uploadRes['error'];
+                    } else {
+                        $slip_uploaded_to_storage = true;
+                    }
                 }
 
                 // --- 3. บันทึกคำสั่งซื้อลง DB ---
@@ -538,8 +546,8 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
                     // ห้ามแอบบันทึกเป็น pickup เงียบๆ หากลูกค้าเลือกให้ไปส่งแต่ฐานข้อมูลยังไม่รองรับคอลัมน์จัดส่ง
                     if ($delivery_type === 'delivery' && !$has_delivery_cols) {
-                        if (!empty($slip_saved_path) && file_exists($slip_saved_path)) {
-                            @unlink($slip_saved_path);
+                        if ($slip_uploaded_to_storage) {
+                            storage_delete_object(storage_private_bucket(), 'slips/' . $slip_image_name);
                         }
                         error_log("checkout delivery aborted: orders table missing delivery columns");
                         $error = 'ขออภัย ระบบจัดส่งยังไม่พร้อมใช้งานชั่วคราว (ฐานข้อมูลยังไม่มีคอลัมน์จัดส่ง) กรุณาติดต่อผู้ดูแลระบบ หรือเลือกรับเองที่ร้าน';
@@ -578,8 +586,8 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                             error_log("checkout delivery INSERT error: " . $e_col->getMessage());
                             if ($delivery_type === 'delivery') {
                                 $conn->rollBack();
-                                if (!empty($slip_saved_path) && file_exists($slip_saved_path)) {
-                                    @unlink($slip_saved_path);
+                                if ($slip_uploaded_to_storage) {
+                                    storage_delete_object(storage_private_bucket(), 'slips/' . $slip_image_name);
                                 }
                                 $error = 'ไม่สามารถบันทึกข้อมูลการจัดส่งได้ กรุณาลองใหม่อีกครั้งหรือติดต่อร้านค้า';
                             } else {
@@ -1689,7 +1697,7 @@ $server_timestamp    = $server_now_bkk->getTimestamp();
                         </div>
 
                         <!-- Delivery Option Selector (รับเอง / ให้ไปส่ง) -->
-                        <?php if (true): ?>
+                        <?php if (DELIVERY_ENABLED): ?>
                         <div class="mb-3">
                             <label class="form-label fw-bold text-dark small d-flex align-items-center gap-1.5 mb-2">
                                 <i class="bi bi-geo-alt-fill text-purple"></i> รูปแบบการรับอาหาร <span class="text-danger">*</span>
@@ -2084,7 +2092,7 @@ $server_timestamp    = $server_now_bkk->getTimestamp();
                     </div>
 
                     <!-- Delivery Option Selector (Mobile) -->
-                   <?php if (true): ?>
+                    <?php if (DELIVERY_ENABLED): ?>
                     <div class="mb-3">
                         <label class="mb-input-label d-flex align-items-center gap-1.5 mb-2">
                             <i class="bi bi-geo-alt-fill text-purple"></i> รูปแบบการรับอาหาร <span class="text-danger">*</span>

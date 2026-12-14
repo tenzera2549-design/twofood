@@ -10,6 +10,7 @@
 require_once __DIR__ . '/auth_check.php';
 require_login();
 require_once 'condb.php';
+require_once __DIR__ . '/storage.php';
 
 $order_id = intval($_GET['order_id'] ?? 0);
 if ($order_id <= 0) {
@@ -40,21 +41,42 @@ try {
     }
 
     $filename = basename($order['slip_image']);
-    $filepath = __DIR__ . '/uploads/slips/' . $filename;
+    $body = '';
 
-    if (!file_exists($filepath) || !is_file($filepath)) {
+    if (storage_is_configured()) {
+        $res = storage_download_bytes(storage_private_bucket(), 'slips/' . $filename);
+        if ($res['success']) {
+            $body = $res['body'];
+        }
+    }
+
+    // Fallback อ่านไฟล์เดิมในเครื่องกรณีสลิปเก่ายังไม่ได้ย้ายขึ้น Storage
+    if ($body === '') {
+        $filepath = __DIR__ . '/uploads/slips/' . $filename;
+        if (file_exists($filepath) && is_file($filepath)) {
+            $localBytes = @file_get_contents($filepath);
+            if ($localBytes !== false) {
+                $body = $localBytes;
+            }
+        }
+    }
+
+    if ($body === '') {
         http_response_code(404);
         exit('ไม่พบไฟล์สลิปบนเซิร์ฟเวอร์');
     }
 
     $finfo = new finfo(FILEINFO_MIME_TYPE);
-    $mime = $finfo->file($filepath) ?: 'image/jpeg';
+    $mime = $finfo->buffer($body) ?: 'image/jpeg';
+    if (!in_array($mime, ['image/jpeg', 'image/png', 'image/webp'], true)) {
+        $mime = 'image/jpeg';
+    }
 
     header('Content-Type: ' . $mime);
-    header('Content-Length: ' . filesize($filepath));
+    header('Content-Length: ' . strlen($body));
     header('Cache-Control: private, max-age=3600');
     header('X-Content-Type-Options: nosniff');
-    readfile($filepath);
+    echo $body;
     exit();
 
 } catch (Exception $e) {

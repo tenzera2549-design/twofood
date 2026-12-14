@@ -3,6 +3,7 @@ require_once __DIR__ . '/auth_check.php';
 require_login();
 require_once 'condb.php';
 require_once 'csrf.php';
+require_once __DIR__ . '/storage.php';
 
 $user_id = (int)$_SESSION['user_id'];
 $user_name = $_SESSION['fullname'] ?? 'สมาชิก TwoFood';
@@ -42,13 +43,10 @@ function getFoodImageUrl($img_filename, $default_fallback) {
     if (strpos($img_filename, 'http') === 0) {
         return $img_filename;
     }
-    if (file_exists(__DIR__ . '/uploads/' . $img_filename)) {
-        return 'uploads/' . $img_filename;
-    }
     if (file_exists(__DIR__ . '/assets/img/foods/' . $img_filename)) {
         return 'assets/img/foods/' . $img_filename;
     }
-    return $default_fallback;
+    return get_food_image_url($img_filename);
 }
 
 // Fetch orders for user if logged in
@@ -508,8 +506,8 @@ $sample_orders = [
             <div class="d-flex align-items-center gap-3">
                 <div class="avatar-circle-wrap" onclick="triggerProfileImageSelect()" title="คลิกเพื่อเปลี่ยนรูปโปรไฟล์">
                     <div class="avatar-circle" id="avatarCircle">
-                        <?php if (!empty($user_profile_img) && file_exists(__DIR__ . '/uploads/profiles/' . $user_profile_img)): ?>
-                            <img src="uploads/profiles/<?= htmlspecialchars($user_profile_img); ?>?v=<?= time(); ?>" class="avatar-img" id="userAvatarImg" alt="รูปโปรไฟล์">
+                        <?php if (!empty($user_profile_img)): ?>
+                            <img src="view_profile_img.php?user_id=<?= (int)$user_id; ?>&v=<?= time(); ?>" class="avatar-img" id="userAvatarImg" alt="รูปโปรไฟล์" onerror="this.style.display='none';">
                         <?php else: ?>
                             <i class="bi bi-person-fill" id="userAvatarIcon"></i>
                         <?php endif; ?>
@@ -801,8 +799,15 @@ $sample_orders = [
                 if (data.success) {
                     // Update profile avatar image on page
                     const avatarCircle = document.getElementById('avatarCircle');
-                    const newUrl = data.image_url + '?v=' + new Date().getTime();
-                    avatarCircle.innerHTML = '<img src="' + newUrl + '" class="avatar-img" id="userAvatarImg" alt="รูปโปรไฟล์">';
+                    const sep = data.image_url.includes('?') ? '&' : '?';
+                    const newUrl = data.image_url + sep + 'v=' + new Date().getTime();
+                    avatarCircle.textContent = '';
+                    const imgEl = document.createElement('img');
+                    imgEl.src = newUrl;
+                    imgEl.className = 'avatar-img';
+                    imgEl.id = 'userAvatarImg';
+                    imgEl.alt = 'รูปโปรไฟล์';
+                    avatarCircle.appendChild(imgEl);
 
                     // Close modal
                     const modalEl = document.getElementById('avatarPreviewModal');

@@ -5,42 +5,9 @@ if (session_status() === PHP_SESSION_NONE) {
 }
 require_once 'condb.php';
 require_once 'csrf.php';
+require_once __DIR__ . '/storage.php';
 
 // DDL (ALTER TABLE / CREATE TABLE) ย้ายไปอยู่ใน migrations/001_schema_baseline.sql แล้ว — รันใน Supabase ครั้งเดียว
-
-// ซิงค์เมนูอาหาร 6 รายการตามคำขอของผู้ใช้
-try {
-    $target_dir = __DIR__ . '/uploads/';
-    if (!is_dir($target_dir)) {
-        @mkdir($target_dir, 0777, true);
-    }
-    
-    $source_dir = 'C:/Users/tenze/.gemini/antigravity-ide/brain/638252c5-fca7-43cc-9e5e-9335439e1aea/';
-    $uploaded_dir = $source_dir . '.user_uploaded/';
-    
-    // คัดลอกรูปภาพ
-    if (file_exists($uploaded_dir . 'media_1791887150131.png')) {
-        @copy($uploaded_dir . 'media_1791887150131.png', $target_dir . 'pad_kaprao.png');
-    }
-    if (file_exists($uploaded_dir . 'media_1791887169250.png')) {
-        @copy($uploaded_dir . 'media_1791887169250.png', $target_dir . 'khao_pad_moo.png');
-    }
-    if (file_exists($uploaded_dir . 'media_1791887184380.png')) {
-        @copy($uploaded_dir . 'media_1791887184380.png', $target_dir . 'pad_thai_goong.png');
-    }
-    if (file_exists($uploaded_dir . 'media_1791887201073.png')) {
-        @copy($uploaded_dir . 'media_1791887201073.png', $target_dir . 'khao_man_gai.png');
-    }
-    if (file_exists($uploaded_dir . 'media_1791887217512.png')) {
-        @copy($uploaded_dir . 'media_1791887217512.png', $target_dir . 'tom_yum_goong.png');
-    }
-    if (file_exists($source_dir . 'khao_khai_jeaw_1791887352508.jpg')) {
-        @copy($source_dir . 'khao_khai_jeaw_1791887352508.jpg', $target_dir . 'khao_khai_jeaw.jpg');
-    }
-
-    // หมายเหตุ: บันทึกรูปภาพและข้อมูลเมนูพื้นฐานไว้เรียบร้อยแล้ว
-    // จะไม่อัปเดต is_available = 1 ซ้ำทุกรอบ เพื่อให้แอดมินสามารถเปิด/ปิดเมนูได้ตามจริง
-} catch (Exception $e) {}
 if (!empty($_SESSION['user_id'])) {
     try {
         $stmt_cur_user = $conn->prepare("SELECT fullname, profile_image FROM users WHERE user_id = ?");
@@ -988,8 +955,8 @@ function getTierBadge(int $rank): array {
                         <div class="dropdown">
                             <button class="dt-header-btn dropdown-toggle border-0" type="button" data-bs-toggle="dropdown">
                                 <div class="bg-warning text-dark fw-bold rounded-circle d-flex align-items-center justify-content-center overflow-hidden shadow-sm" style="width: 28px; height: 28px; font-size: 0.85rem;">
-                                    <?php if (!empty($_SESSION['profile_image']) && file_exists(__DIR__ . '/uploads/profiles/' . $_SESSION['profile_image'])): ?>
-                                        <img src="uploads/profiles/<?= htmlspecialchars($_SESSION['profile_image']); ?>" alt="Profile" style="width:100%;height:100%;object-fit:cover;">
+                                    <?php if (!empty($_SESSION['profile_image'])): ?>
+                                        <img src="view_profile_img.php?user_id=<?= (int)$_SESSION['user_id']; ?>" alt="Profile" style="width:100%;height:100%;object-fit:cover;" onerror="this.style.display='none';">
                                     <?php else: ?>
                                         <?= mb_substr($_SESSION['fullname'] ?? 'U', 0, 1, 'UTF-8'); ?>
                                     <?php endif; ?>
@@ -1125,15 +1092,14 @@ function getTierBadge(int $rank): array {
                             $cat_code = $food['category'] ?? 'main';
                             $cat_title = $cat_labels[$cat_code] ?? '🍴 เมนูทั่วไป';
                             $has_discount = !empty($food['original_price']) && (float)$food['original_price'] > (float)$food['price'];
-                            $food_img_src = !empty($food['image']) ? (str_starts_with($food['image'], 'http') ? htmlspecialchars($food['image']) : 'uploads/' . htmlspecialchars($food['image'])) : 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?q=80&w=500&auto=format&fit=crop';
+                            $food_img_src = htmlspecialchars(get_food_image_url($food['image'] ?? ''));
                         ?>
                             <div class="col-12 col-sm-6 col-lg-4 food-item-card" data-name="<?= mb_strtolower(htmlspecialchars($food['food_name']), 'UTF-8'); ?>" data-category="<?= htmlspecialchars($cat_code); ?>">
                                 <div class="dt-food-card">
                                     <div class="dt-food-img-wrap">
                                         <img src="<?= $food_img_src; ?>" 
                                              alt="<?= htmlspecialchars($food['food_name']); ?>"
-                                             onerror="this.onerror=null; this.src='https://images.unsplash.com/photo-1546069901-ba9599a7e63c?q=80&w=500&auto=format&fit=crop';">
-                                             onerror="this.onerror=null; this.src='https://images.unsplash.com/photo-1546069901-ba9599a7e63c?q=80&w=500&auto=format&fit=crop';">
+                                             onerror="this.onerror=null; this.src='<?= htmlspecialchars(FOOD_IMAGE_PLACEHOLDER); ?>';">
                                         
                                         <?php if ($has_discount): 
                                             $disc_val = (float)$food['original_price'] - (float)$food['price'];
@@ -1270,7 +1236,7 @@ function getTierBadge(int $rank): array {
                                 $c_avail = ((int)($citem['is_available'] ?? 1) === 1);
                             ?>
                                 <div class="dt-cart-item <?= !$c_avail ? 'border border-danger-subtle bg-danger-subtle bg-opacity-25' : ''; ?>">
-                                    <img src="<?= !empty($citem['image']) ? 'uploads/' . htmlspecialchars($citem['image']) : 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?q=80&w=200&auto=format&fit=crop'; ?>" alt="<?= htmlspecialchars($citem['food_name']); ?>" <?= !$c_avail ? 'style="filter:grayscale(80%);"' : ''; ?>>
+                                    <img src="<?= htmlspecialchars(get_food_image_url($citem['image'] ?? '')); ?>" alt="<?= htmlspecialchars($citem['food_name']); ?>" onerror="this.onerror=null;this.src='<?= htmlspecialchars(FOOD_IMAGE_PLACEHOLDER); ?>';" <?= !$c_avail ? 'style="filter:grayscale(80%);"' : ''; ?>>
                                     <div class="flex-grow-1 min-w-0">
                                         <div class="fw-bold text-dark text-truncate" style="font-size: 0.82rem;">
                                             <?= htmlspecialchars($citem['food_name']); ?>
@@ -1367,8 +1333,8 @@ function getTierBadge(int $rank): array {
                     <!-- Profile Avatar -->
                     <a href="profile.php" class="text-decoration-none" title="โปรไฟล์">
                         <div class="bg-warning text-dark fw-bold rounded-circle d-flex align-items-center justify-content-center shadow-sm overflow-hidden" style="width: 32px; height: 32px; font-size: 0.85rem;">
-                            <?php if (!empty($_SESSION['profile_image']) && file_exists(__DIR__ . '/uploads/profiles/' . $_SESSION['profile_image'])): ?>
-                                <img src="uploads/profiles/<?= htmlspecialchars($_SESSION['profile_image']); ?>" alt="Profile" style="width:100%;height:100%;object-fit:cover;">
+                            <?php if (!empty($_SESSION['profile_image'])): ?>
+                                <img src="view_profile_img.php?user_id=<?= (int)$_SESSION['user_id']; ?>" alt="Profile" style="width:100%;height:100%;object-fit:cover;" onerror="this.style.display='none';">
                             <?php else: ?>
                                 <?= mb_substr($_SESSION['fullname'] ?? 'U', 0, 1, 'UTF-8'); ?>
                             <?php endif; ?>
@@ -1435,15 +1401,14 @@ function getTierBadge(int $rank): array {
                         $cat_code = $food['category'] ?? 'main';
                         $cat_title = $cat_labels[$cat_code] ?? '🍴 เมนูทั่วไป';
                         $has_discount = !empty($food['original_price']) && (float)$food['original_price'] > (float)$food['price'];
-                        $food_img_src_m = !empty($food['image']) ? (str_starts_with($food['image'], 'http') ? htmlspecialchars($food['image']) : 'uploads/' . htmlspecialchars($food['image'])) : 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?q=80&w=500&auto=format&fit=crop';
+                        $food_img_src_m = htmlspecialchars(get_food_image_url($food['image'] ?? ''));
                     ?>
                         <div class="col-6 mobile-food-item-card" data-name="<?= mb_strtolower(htmlspecialchars($food['food_name']), 'UTF-8'); ?>" data-category="<?= htmlspecialchars($cat_code); ?>">
                             <div class="mobile-food-card">
                                 <div class="mobile-food-img-wrap">
                                     <img src="<?= $food_img_src_m; ?>" 
                                          alt="<?= htmlspecialchars($food['food_name']); ?>"
-                                         onerror="this.onerror=null; this.src='https://images.unsplash.com/photo-1546069901-ba9599a7e63c?q=80&w=500&auto=format&fit=crop';">
-                                         onerror="this.onerror=null; this.src='https://images.unsplash.com/photo-1546069901-ba9599a7e63c?q=80&w=500&auto=format&fit=crop';">
+                                         onerror="this.onerror=null; this.src='<?= htmlspecialchars(FOOD_IMAGE_PLACEHOLDER); ?>';">
                                     <span class="mobile-cat-tag"><?= $cat_title ?></span>
                                     <?php if ($has_discount): 
                                         $disc_val = (float)$food['original_price'] - (float)$food['price'];
@@ -1689,7 +1654,7 @@ function getTierBadge(int $rank): array {
                 const randomIdx = Math.floor(Math.random() * pool.length);
                 const currentFood = pool[randomIdx];
                 spinnerText.innerText = currentFood.food_name;
-                spinnerImage.src = currentFood.image ? (currentFood.image.startsWith('http') ? currentFood.image : 'uploads/' + currentFood.image) : 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?q=80&w=500&auto=format&fit=crop';
+                spinnerImage.src = resolveFoodImgUrl(currentFood.image);
                 counter++;
                 if (counter >= maxCycles) {
                     clearInterval(timer);
@@ -1700,11 +1665,20 @@ function getTierBadge(int $rank): array {
 
         let currentWinnerFoodId = null;
 
+        const FOOD_IMAGE_BASE = <?= json_encode(get_food_image_base_url()); ?>;
+        const FOOD_IMAGE_PLACEHOLDER = <?= json_encode(FOOD_IMAGE_PLACEHOLDER); ?>;
+        function resolveFoodImgUrl(img) {
+            if (!img) return FOOD_IMAGE_PLACEHOLDER;
+            if (img.startsWith('http://') || img.startsWith('https://')) return img;
+            const file = String(img).split('/').pop();
+            return FOOD_IMAGE_BASE.replace(/\/+$/, '') + '/' + encodeURIComponent(file);
+        }
+
         function showWinnerFood(food) {
             currentWinnerFoodId = food.food_id;
             document.getElementById('spinnerBox').classList.add('d-none');
             const resultBox = document.getElementById('resultBox');
-            document.getElementById('resultImage').src = food.image ? (food.image.startsWith('http') ? food.image : 'uploads/' + food.image) : 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?q=80&w=500&auto=format&fit=crop';
+            document.getElementById('resultImage').src = resolveFoodImgUrl(food.image);
             document.getElementById('resultTitle').innerText = food.food_name;
             document.getElementById('resultDesc').innerText = food.description || 'อาหารอร่อย สดใหม่ ทำสดๆ ร้อนๆ ทุกวัน';
             document.getElementById('resultPrice').innerText = parseFloat(food.price).toFixed(2) + ' ฿';
@@ -1765,7 +1739,7 @@ function getTierBadge(int $rank): array {
                 } else {
                     let html = '';
                     data.cartItems.forEach(item => {
-                        const imgUrl = item.image ? (item.image.startsWith('http') ? item.image : ('uploads/' + item.image)) : 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?q=80&w=200&auto=format&fit=crop';
+                        const imgUrl = resolveFoodImgUrl(item.image);
                         const priceFormatted = parseFloat(item.effective_price || item.price).toFixed(2);
                         const isAvail = (item.is_available == 1);
                         const itemKey = item.item_key || item.food_id;
@@ -1778,7 +1752,7 @@ function getTierBadge(int $rank): array {
 
                         html += `
                             <div class="dt-cart-item ${!isAvail ? 'border border-danger-subtle bg-danger-subtle bg-opacity-25' : ''}">
-                                <img src="${imgUrl}" alt="${escapeHtml(item.food_name)}" ${!isAvail ? 'style="filter:grayscale(80%);"' : ''}>
+                                <img src="${imgUrl}" alt="${escapeHtml(item.food_name)}" onerror="this.onerror=null;this.src=FOOD_IMAGE_PLACEHOLDER;" ${!isAvail ? 'style="filter:grayscale(80%);"' : ''}>
                                 <div class="flex-grow-1 min-w-0">
                                     <div class="fw-bold text-dark text-truncate" style="font-size: 0.82rem;">
                                         ${escapeHtml(item.food_name)}

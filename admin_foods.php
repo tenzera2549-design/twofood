@@ -3,6 +3,7 @@ require_once __DIR__ . '/auth_check.php';
 require_admin();
 require_once 'condb.php';
 require_once 'csrf.php';
+require_once __DIR__ . '/storage.php';
 
 // DDL (ALTER TABLE foods) ย้ายไปอยู่ใน migrations/001_schema_baseline.sql แล้ว — รันใน Supabase ครั้งเดียว
 
@@ -38,109 +39,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
 }
 
 /**
- * ฟังก์ชันประมวลผลรูปภาพเมนูอาหาร: แก้ไข EXIF Orientation, Crop สัดส่วน 4:3, ย่อขนาดเป็น 800x600 px และบันทึกเป็น WebP / JPG
+ * ฟังก์ชันประมวลผลรูปภาพเมนูอาหาร: แก้ไข EXIF Orientation, Crop สัดส่วน 4:3, ย่อขนาดเป็น 800x600 px WebP / JPG แล้วอัปโหลดขึ้น Supabase Storage
  */
 function process_and_save_food_image(string $tmp_file, string $detected_mime, string $prefix = 'food_'): ?string {
-    if (!is_dir('uploads')) {
-        @mkdir('uploads', 0755, true);
-    }
-
-    // หากเซิร์ฟเวอร์ไม่ได้เปิดใช้งาน GD extension ให้บันทึกไฟล์ต้นฉบับตรงๆ (Fallback)
-    if (!extension_loaded('gd')) {
-        $allowed_mimes = [
-            'image/jpeg' => 'jpg',
-            'image/png'  => 'png',
-            'image/webp' => 'webp',
-        ];
-        $ext = $allowed_mimes[$detected_mime] ?? 'jpg';
-        $filename = $prefix . bin2hex(random_bytes(16)) . '.' . $ext;
-        return move_uploaded_file($tmp_file, 'uploads/' . $filename) ? $filename : null;
-    }
-
-    // โหลดรูปภาพเข้า GD ตาม MIME
-    $src_img = null;
-    if ($detected_mime === 'image/jpeg') {
-        $src_img = @imagecreatefromjpeg($tmp_file);
-        // แก้ไขปัญหา EXIF Orientation สำหรับรูปจากกล้องมือถือ
-        if ($src_img && function_exists('exif_read_data')) {
-            $exif = @exif_read_data($tmp_file);
-            if (!empty($exif['Orientation'])) {
-                switch ((int)$exif['Orientation']) {
-                    case 3:
-                        $src_img = imagerotate($src_img, 180, 0);
-                        break;
-                    case 6:
-                        $src_img = imagerotate($src_img, -90, 0);
-                        break;
-                    case 8:
-                        $src_img = imagerotate($src_img, 90, 0);
-                        break;
-                }
-            }
-        }
-    } elseif ($detected_mime === 'image/png') {
-        $src_img = @imagecreatefrompng($tmp_file);
-    } elseif ($detected_mime === 'image/webp') {
-        if (function_exists('imagecreatefromwebp')) {
-            $src_img = @imagecreatefromwebp($tmp_file);
-        }
-    }
-
-    if (!$src_img) {
+    $processed = process_food_image_to_memory($tmp_file, $detected_mime, $prefix);
+    if (!$processed) {
         return null;
     }
 
-    $orig_w = imagesx($src_img);
-    $orig_h = imagesy($src_img);
-    if ($orig_w <= 0 || $orig_h <= 0) {
-        imagedestroy($src_img);
+    $uploadRes = storage_upload_bytes(
+        storage_public_bucket(),
+        $processed['filename'],
+        $processed['binary'],
+        $processed['mime']
+    );
+
+    if (!$uploadRes['success']) {
         return null;
     }
 
-    // คำนวณ Center Crop สัดส่วน 4:3
-    $target_ratio = 4 / 3;
-    $current_ratio = $orig_w / $orig_h;
-
-    if ($current_ratio > $target_ratio) {
-        // รูปกว้างกว่า 4:3 -> ตัดขอบซ้ายขวาออก
-        $crop_h = $orig_h;
-        $crop_w = (int)round($orig_h * $target_ratio);
-        $src_x  = (int)round(($orig_w - $crop_w) / 2);
-        $src_y  = 0;
-    } else {
-        // รูปสูงกว่า 4:3 -> ตัดขอบบนล่างออก
-        $crop_w = $orig_w;
-        $crop_h = (int)round($orig_w / $target_ratio);
-        $src_x  = 0;
-        $src_y  = (int)round(($orig_h - $crop_h) / 2);
-    }
-
-    // ย่อขนาดเป็น 800x600 พิกเซล
-    $target_w = 800;
-    $target_h = 600;
-    $dst_img = imagecreatetruecolor($target_w, $target_h);
-
-    // รองรับพื้นหลังโปร่งใสสำหรับ PNG / WebP
-    imagealphablending($dst_img, false);
-    imagesavealpha($dst_img, true);
-
-    imagecopyresampled($dst_img, $src_img, 0, 0, $src_x, $src_y, $target_w, $target_h, $crop_w, $crop_h);
-
-    // บันทึกเป็น WebP (คุณภาพ 82) ถ้าเซิร์ฟเวอร์รองรับ ถ้าไม่รองรับให้เป็น JPG (คุณภาพ 82)
-    $saved = false;
-    $filename = '';
-    if (function_exists('imagewebp')) {
-        $filename = $prefix . bin2hex(random_bytes(16)) . '.webp';
-        $saved = imagewebp($dst_img, 'uploads/' . $filename, 82);
-    } else {
-        $filename = $prefix . bin2hex(random_bytes(16)) . '.jpg';
-        $saved = imagejpeg($dst_img, 'uploads/' . $filename, 82);
-    }
-
-    imagedestroy($src_img);
-    imagedestroy($dst_img);
-
-    return $saved ? $filename : null;
+    return $processed['filename'];
 }
 
 // --- 2. ระบบเพิ่มเมนูอาหารใหม่ ---
@@ -262,8 +180,8 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['action']) && $_POST['a
                         $stmt_old = $conn->prepare("SELECT image FROM foods WHERE food_id = ?");
                         $stmt_old->execute([$food_id]);
                         $old_img = $stmt_old->fetchColumn();
-                        if ($old_img && file_exists('uploads/' . $old_img)) {
-                            @unlink('uploads/' . $old_img);
+                        if ($old_img && !str_starts_with((string)$old_img, 'http')) {
+                            storage_delete_object(storage_public_bucket(), basename((string)$old_img));
                         }
                     }
                 }
@@ -307,8 +225,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
         $stmt = $conn->prepare("DELETE FROM foods WHERE food_id = ?");
         $stmt->execute([$delete_id]);
 
-        if ($stmt->rowCount() > 0 && $img && file_exists('uploads/' . $img)) {
-            @unlink('uploads/' . $img);
+        if ($stmt->rowCount() > 0 && $img && !str_starts_with((string)$img, 'http')) {
+            storage_delete_object(storage_public_bucket(), basename((string)$img));
         }
 
         header("Location: admin_foods.php?msg=deleted");
@@ -1947,9 +1865,9 @@ $foods = $stmt->fetchAll(PDO::FETCH_ASSOC);
                                                 ?>
                                                     <tr class="<?= $is_on ? '' : 'opacity-75'; ?>">
                                                         <td>
-                                                            <img src="<?= !empty($food['image']) ? (str_starts_with($food['image'], 'http') ? htmlspecialchars($food['image']) : 'uploads/' . htmlspecialchars($food['image'])) : 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?q=80&w=200&auto=format&fit=crop'; ?>" 
+                                                            <img src="<?= htmlspecialchars(get_food_image_url($food['image'] ?? '')); ?>" 
                                                                  class="adm-d-food-img" alt="food"
-                                                                 onerror="this.src='https://images.unsplash.com/photo-1546069901-ba9599a7e63c?q=80&w=200&auto=format&fit=crop';">
+                                                                 onerror="this.onerror=null;this.src='<?= htmlspecialchars(FOOD_IMAGE_PLACEHOLDER); ?>';">
                                                         </td>
                                                         <td>
                                                             <div class="adm-d-food-title"><?= htmlspecialchars($food['food_name']); ?></div>
@@ -2323,9 +2241,9 @@ $foods = $stmt->fetchAll(PDO::FETCH_ASSOC);
                                 ?>
                                     <tr>
                                         <td>
-                                            <img src="<?= !empty($food['image']) ? 'uploads/' . htmlspecialchars($food['image']) : 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?q=80&w=200&auto=format&fit=crop'; ?>"
+                                            <img src="<?= htmlspecialchars(get_food_image_url($food['image'] ?? '')); ?>"
                                                  class="adm-m-food-img" alt="food"
-                                                 onerror="this.src='https://images.unsplash.com/photo-1546069901-ba9599a7e63c?q=80&w=200&auto=format&fit=crop';">
+                                                 onerror="this.onerror=null;this.src='<?= htmlspecialchars(FOOD_IMAGE_PLACEHOLDER); ?>';">
                                         </td>
                                         <td>
                                             <div class="adm-m-food-title"><?= htmlspecialchars($food['food_name']); ?></div>

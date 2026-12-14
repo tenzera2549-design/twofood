@@ -3,6 +3,7 @@ require_once __DIR__ . '/auth_check.php';
 require_admin();
 require_once 'condb.php';
 require_once 'csrf.php';
+require_once __DIR__ . '/storage.php';
 
 // ============================================================
 // DATE FILTER — รับค่าจาก GET, เริ่มต้น = 7 วันล่าสุด (Asia/Bangkok)
@@ -1539,7 +1540,7 @@ function getTierInfo(int $rank): array {
                                 foreach ($top5_foods as $idx => $tf):
                                     $rank = $idx + 1;
                                     $rank_class = $rank <= 3 ? "rank-{$rank}" : '';
-                                    $img_src = !empty($tf['image']) ? (str_starts_with($tf['image'], 'uploads/') ? $tf['image'] : 'uploads/' . $tf['image']) : 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?q=80&w=200&auto=format&fit=crop';
+                                    $img_src = get_food_image_url($tf['image'] ?? '');
                                     $sales_val = !empty($tf['total_sales']) ? (float)$tf['total_sales'] : 0.00;
                             ?>
                             <div class="popular-item">

@@ -50,8 +50,16 @@
     </div>
 </div>
 
+<?php require_once __DIR__ . '/storage.php'; ?>
 <script>
 (function () {
+    const GR_FOOD_IMG_BASE = <?= json_encode(get_food_image_base_url()); ?>;
+    const GR_FOOD_PLACEHOLDER = <?= json_encode(FOOD_IMAGE_PLACEHOLDER); ?>;
+    function grResolveFoodImg(img) {
+        if (!img) return GR_FOOD_PLACEHOLDER;
+        if (img.startsWith('http://') || img.startsWith('https://')) return img;
+        return GR_FOOD_IMG_BASE.replace(/\/+$/, '') + '/' + encodeURIComponent(String(img).split('/').pop());
+    }
     let _grFoods = null;
     let _grModal = null;
     let _grWinnerFoodId = null;
@@ -93,9 +101,7 @@
             const idx = Math.floor(Math.random() * pool.length);
             const food = pool[idx];
             document.getElementById('grSpinnerText').innerText = food.food_name;
-            document.getElementById('grSpinnerImage').src = food.image
-                ? 'uploads/' + food.image
-                : 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?q=80&w=500&auto=format&fit=crop';
+            document.getElementById('grSpinnerImage').src = grResolveFoodImg(food.image);
             counter++;
             if (counter >= maxCycles) {
                 clearInterval(timer);
@@ -107,9 +113,7 @@
     function grShowWinner(food) {
         _grWinnerFoodId = food.food_id;
         document.getElementById('grSpinnerBox').classList.add('d-none');
-        document.getElementById('grResultImage').src = food.image
-            ? 'uploads/' + food.image
-            : 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?q=80&w=500&auto=format&fit=crop';
+        document.getElementById('grResultImage').src = grResolveFoodImg(food.image);
         document.getElementById('grResultTitle').innerText = food.food_name;
         document.getElementById('grResultDesc').innerText = food.description || 'อาหารอร่อย สดใหม่ ทำสดๆ ร้อนๆ ทุกวัน';
         document.getElementById('grResultPrice').innerText = parseFloat(food.price).toFixed(2) + ' ฿';

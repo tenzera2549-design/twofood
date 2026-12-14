@@ -3,6 +3,7 @@ require_once __DIR__ . '/auth_check.php';
 require_admin();
 require_once "condb.php";
 require_once "csrf.php";
+require_once __DIR__ . "/storage.php";
 
 // DDL (CREATE TABLE combo_items) ย้ายไปอยู่ใน migrations/001_schema_baseline.sql แล้ว — รันใน Supabase ครั้งเดียว
 
@@ -11,109 +12,20 @@ $success = "";
 
 if (!function_exists('process_and_save_food_image')) {
     /**
-     * ฟังก์ชันประมวลผลรูปภาพเมนูอาหาร/เซ็ต: แก้ไข EXIF Orientation, Crop สัดส่วน 4:3, ย่อขนาดเป็น 800x600 px และบันทึกเป็น WebP / JPG
+     * ฟังก์ชันประมวลผลรูปภาพเมนูอาหาร/เซ็ต: แก้ไข EXIF Orientation, Crop สัดส่วน 4:3, ย่อขนาดเป็น 800x600 px WebP / JPG แล้วอัปโหลดขึ้น Supabase Storage
      */
     function process_and_save_food_image(string $tmp_file, string $detected_mime, string $prefix = 'combo_'): ?string {
-        if (!is_dir('uploads')) {
-            @mkdir('uploads', 0755, true);
-        }
-
-        // หากเซิร์ฟเวอร์ไม่ได้เปิดใช้งาน GD extension ให้บันทึกไฟล์ต้นฉบับตรงๆ (Fallback)
-        if (!extension_loaded('gd')) {
-            $allowed_mimes = [
-                'image/jpeg' => 'jpg',
-                'image/png'  => 'png',
-                'image/webp' => 'webp',
-            ];
-            $ext = $allowed_mimes[$detected_mime] ?? 'jpg';
-            $filename = $prefix . bin2hex(random_bytes(16)) . '.' . $ext;
-            return move_uploaded_file($tmp_file, 'uploads/' . $filename) ? $filename : null;
-        }
-
-        // โหลดรูปภาพเข้า GD ตาม MIME
-        $src_img = null;
-        if ($detected_mime === 'image/jpeg') {
-            $src_img = @imagecreatefromjpeg($tmp_file);
-            // แก้ไขปัญหา EXIF Orientation สำหรับรูปจากกล้องมือถือ
-            if ($src_img && function_exists('exif_read_data')) {
-                $exif = @exif_read_data($tmp_file);
-                if (!empty($exif['Orientation'])) {
-                    switch ((int)$exif['Orientation']) {
-                        case 3:
-                            $src_img = imagerotate($src_img, 180, 0);
-                            break;
-                        case 6:
-                            $src_img = imagerotate($src_img, -90, 0);
-                            break;
-                        case 8:
-                            $src_img = imagerotate($src_img, 90, 0);
-                            break;
-                    }
-                }
-            }
-        } elseif ($detected_mime === 'image/png') {
-            $src_img = @imagecreatefrompng($tmp_file);
-        } elseif ($detected_mime === 'image/webp') {
-            if (function_exists('imagecreatefromwebp')) {
-                $src_img = @imagecreatefromwebp($tmp_file);
-            }
-        }
-
-        if (!$src_img) {
+        $processed = process_food_image_to_memory($tmp_file, $detected_mime, $prefix);
+        if (!$processed) {
             return null;
         }
-
-        $orig_w = imagesx($src_img);
-        $orig_h = imagesy($src_img);
-        if ($orig_w <= 0 || $orig_h <= 0) {
-            imagedestroy($src_img);
-            return null;
-        }
-
-        // คำนวณ Center Crop สัดส่วน 4:3
-        $target_ratio = 4 / 3;
-        $current_ratio = $orig_w / $orig_h;
-
-        if ($current_ratio > $target_ratio) {
-            // รูปกว้างกว่า 4:3 -> ตัดขอบซ้ายขวาออก
-            $crop_h = $orig_h;
-            $crop_w = (int)round($orig_h * $target_ratio);
-            $src_x  = (int)round(($orig_w - $crop_w) / 2);
-            $src_y  = 0;
-        } else {
-            // รูปสูงกว่า 4:3 -> ตัดขอบบนล่างออก
-            $crop_w = $orig_w;
-            $crop_h = (int)round($orig_w / $target_ratio);
-            $src_x  = 0;
-            $src_y  = (int)round(($orig_h - $crop_h) / 2);
-        }
-
-        // ย่อขนาดเป็น 800x600 พิกเซล
-        $target_w = 800;
-        $target_h = 600;
-        $dst_img = imagecreatetruecolor($target_w, $target_h);
-
-        // รองรับพื้นหลังโปร่งใสสำหรับ PNG / WebP
-        imagealphablending($dst_img, false);
-        imagesavealpha($dst_img, true);
-
-        imagecopyresampled($dst_img, $src_img, 0, 0, $src_x, $src_y, $target_w, $target_h, $crop_w, $crop_h);
-
-        // บันทึกเป็น WebP (คุณภาพ 82) ถ้าเซิร์ฟเวอร์รองรับ ถ้าไม่รองรับให้เป็น JPG (คุณภาพ 82)
-        $saved = false;
-        $filename = '';
-        if (function_exists('imagewebp')) {
-            $filename = $prefix . bin2hex(random_bytes(16)) . '.webp';
-            $saved = imagewebp($dst_img, 'uploads/' . $filename, 82);
-        } else {
-            $filename = $prefix . bin2hex(random_bytes(16)) . '.jpg';
-            $saved = imagejpeg($dst_img, 'uploads/' . $filename, 82);
-        }
-
-        imagedestroy($src_img);
-        imagedestroy($dst_img);
-
-        return $saved ? $filename : null;
+        $uploadRes = storage_upload_bytes(
+            storage_public_bucket(),
+            $processed['filename'],
+            $processed['binary'],
+            $processed['mime']
+        );
+        return $uploadRes['success'] ? $processed['filename'] : null;
     }
 }
 
@@ -204,8 +116,8 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                     $conn->rollBack();
                 }
                 // ลบไฟล์รูปที่ upload ไปแล้วถ้า DB ล้มเหลว
-                if (!empty($image_name) && file_exists("uploads/" . $image_name)) {
-                    @unlink("uploads/" . $image_name);
+                if (!empty($image_name) && !str_starts_with((string)$image_name, 'http')) {
+                    storage_delete_object(storage_public_bucket(), basename((string)$image_name));
                 }
                 $errors[] = "ไม่สามารถบันทึกเซ็ตได้: " . $e_tx->getMessage();
             }
@@ -218,7 +130,9 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
         $stmt_img = $conn->prepare("SELECT image FROM foods WHERE food_id = ?");
         $stmt_img->execute([$del_id]);
         $img = $stmt_img->fetchColumn();
-        if ($img && file_exists("uploads/" . $img)) { @unlink("uploads/" . $img); }
+        if ($img && !str_starts_with((string)$img, 'http')) {
+            storage_delete_object(storage_public_bucket(), basename((string)$img));
+        }
         $stmt = $conn->prepare("DELETE FROM foods WHERE food_id = ? AND category = 'set'");
         $stmt->execute([$del_id]);
         header("Location: admin_combo.php?msg=deleted");
@@ -234,15 +148,7 @@ $available_foods = $stmt->fetchAll(PDO::FETCH_ASSOC);
 // ฟังก์ชันดึง URL รูปภาพจริงของอาหาร
 if (!function_exists('get_combo_food_img_url')) {
     function get_combo_food_img_url(?string $img): string {
-        if (!empty($img)) {
-            if (str_starts_with($img, 'http://') || str_starts_with($img, 'https://')) {
-                return $img;
-            }
-            if (file_exists(__DIR__ . '/uploads/' . $img)) {
-                return 'uploads/' . htmlspecialchars($img);
-            }
-        }
-        return 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?q=80&w=120&auto=format&fit=crop';
+        return get_food_image_url($img);
     }
 }
 
@@ -1477,9 +1383,9 @@ $combos = $stmt->fetchAll(PDO::FETCH_ASSOC);
                         ?>
                         <div class="adm-d-combo-item">
                             <div class="adm-d-combo-img-wrap">
-                                <img src="<?= !empty($combo['image']) ? 'uploads/'.htmlspecialchars($combo['image']) : 'https://images.unsplash.com/photo-1565299585323-38d6b0865b47?q=80&w=400&auto=format&fit=crop' ?>"
+                                <img src="<?= htmlspecialchars(get_food_image_url($combo['image'] ?? '')); ?>"
                                      class="adm-d-combo-img" alt="<?= htmlspecialchars($combo['food_name']) ?>"
-                                     onerror="this.src='https://images.unsplash.com/photo-1565299585323-38d6b0865b47?q=80&w=400&auto=format&fit=crop';">
+                                     onerror="this.onerror=null;this.src='<?= htmlspecialchars(FOOD_IMAGE_PLACEHOLDER); ?>';">
                                 <?php if ($disc_pct > 0): ?>
                                     <div class="adm-d-combo-disc-badge">-<?= $disc_pct ?>%</div>
                                 <?php endif; ?>
@@ -1795,9 +1701,9 @@ $combos = $stmt->fetchAll(PDO::FETCH_ASSOC);
                 ?>
                 <div class="bg-white rounded-4 p-3 shadow-sm border border-light">
                     <div class="d-flex gap-3 align-items-center mb-2">
-                        <img src="<?= !empty($combo["image"]) ? "uploads/" . htmlspecialchars($combo["image"]) : "https://images.unsplash.com/photo-1565299585323-38d6b0865b47?q=80&w=400&auto=format&fit=crop" ?>"
+                        <img src="<?= htmlspecialchars(get_food_image_url($combo["image"] ?? "")); ?>"
                              class="rounded-3" style="width:65px; height:65px; aspect-ratio:1/1; object-fit:cover; object-position:center;"
-                             onerror="this.src='https://images.unsplash.com/photo-1565299585323-38d6b0865b47?q=80&w=400&auto=format&fit=crop';">
+                             onerror="this.onerror=null;this.src='<?= htmlspecialchars(FOOD_IMAGE_PLACEHOLDER); ?>';">
                         <div class="flex-grow-1 min-w-0">
                             <div class="d-flex justify-content-between align-items-start">
                                 <h6 class="fw-bold mb-0 text-dark text-truncate" style="font-size:0.88rem;"><?= htmlspecialchars($combo["food_name"]) ?></h6>

@@ -3,6 +3,7 @@ require_once __DIR__ . '/auth_check.php';
 require_admin();
 require_once 'condb.php';
 require_once 'csrf.php';
+require_once __DIR__ . '/storage.php';
 
 // สร้างตาราง reviews หากยังไม่มีในฐานข้อมูล
 try {
@@ -38,10 +39,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['delete_review'])) {
 // Helper function รูปภาพอาหารสำหรับหน้า Mobile Card
 if (!function_exists('getReviewFoodImg')) {
     function getReviewFoodImg($img) {
-        if (!empty($img) && file_exists(__DIR__ . '/uploads/' . $img)) {
-            return 'uploads/' . htmlspecialchars($img);
-        }
-        return 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?q=80&w=200&auto=format&fit=crop';
+        return htmlspecialchars(get_food_image_url($img));
     }
 }
 

@@ -5,6 +5,7 @@ header('Content-Type: application/json; charset=utf-8');
 
 require_once 'condb.php';
 require_once 'csrf.php';
+require_once __DIR__ . '/storage.php';
 csrf_verify();
 
 $user_id = (int)$_SESSION['user_id'];
@@ -66,37 +67,33 @@ if ($img_info === false) {
     exit();
 }
 
-$ext = $allowed_mimes[$mime_type];
-
-// Target directory
-$target_dir = __DIR__ . '/uploads/profiles/';
-if (!file_exists($target_dir)) {
-    mkdir($target_dir, 0755, true);
+// Resize & optimize profile image in memory before uploading to private Supabase bucket
+$processed = process_private_image_to_memory($tmp_path, $mime_type, 'profile_', 512, 82, true);
+if (!$processed) {
+    echo json_encode(['success' => false, 'message' => 'ไม่สามารถประมวลผลรูปภาพได้ กรุณาลองใหม่อีกครั้ง']);
+    exit();
 }
 
-// Generate random safe unique filename with bin2hex(random_bytes(16))
-$new_filename = 'profile_' . bin2hex(random_bytes(16)) . '.' . $ext;
-$target_filepath = $target_dir . $new_filename;
+$new_filename = $processed['filename'];
+$private_bucket = storage_private_bucket();
 
-// Fetch old profile image to clean up
+// Upload to Supabase Storage (private bucket)
+$uploadRes = storage_upload_bytes($private_bucket, 'profiles/' . $new_filename, $processed['binary'], $processed['mime']);
+if (!$uploadRes['success']) {
+    echo json_encode(['success' => false, 'message' => $uploadRes['error']]);
+    exit();
+}
+
+// Fetch old profile image to clean up from Storage
 try {
     $stmt_old = $conn->prepare("SELECT profile_image FROM users WHERE user_id = ?");
     $stmt_old->execute([$user_id]);
     $old_img = $stmt_old->fetchColumn();
 
-    if ($old_img) {
-        $old_filepath = $target_dir . basename($old_img);
-        if (file_exists($old_filepath) && is_file($old_filepath)) {
-            @unlink($old_filepath);
-        }
+    if ($old_img && basename((string)$old_img) !== $new_filename) {
+        storage_delete_object($private_bucket, 'profiles/' . basename((string)$old_img));
     }
 } catch (Exception $e) { /* ignore error during old file deletion */ }
-
-// Move uploaded file to target directory
-if (!move_uploaded_file($tmp_path, $target_filepath)) {
-    echo json_encode(['success' => false, 'message' => 'ไม่สามารถบันทึกไฟล์รูปภาพไปยังเซิร์ฟเวอร์ได้']);
-    exit();
-}
 
 // Update database record using prepared statement
 try {
@@ -108,14 +105,12 @@ try {
     echo json_encode([
         'success'   => true,
         'message'   => 'บันทึกรูปโปรไฟล์สำเร็จ!',
-        'image_url' => 'uploads/profiles/' . $new_filename,
+        'image_url' => 'view_profile_img.php?user_id=' . $user_id . '&t=' . time(),
         'filename'  => $new_filename
     ]);
 } catch (Exception $e) {
-    // Cleanup newly moved file on db failure
-    if (file_exists($target_filepath)) {
-        @unlink($target_filepath);
-    }
+    // Cleanup newly uploaded file on db failure
+    storage_delete_object($private_bucket, 'profiles/' . $new_filename);
     error_log("upload_profile_img db error: " . $e->getMessage());
     echo json_encode(['success' => false, 'message' => 'เกิดข้อผิดพลาดในการบันทึกข้อมูล กรุณาลองใหม่อีกครั้ง']);
 }

@@ -3,6 +3,7 @@ require_once __DIR__ . '/auth_check.php';
 require_kitchen_or_admin();
 require_once 'condb.php';
 require_once 'csrf.php';
+require_once __DIR__ . '/storage.php';
 
 // --- AJAX Get Today Foods List Handler (ดึงรายการอาหารอัปเดตล่าสุดสำหรับ Modal) ---
 if (isset($_GET['ajax_get_today_foods']) || isset($_POST['ajax_get_today_foods'])) {
@@ -1689,7 +1690,7 @@ try {
                                 $fid = $f['food_id'];
                                 $fname = htmlspecialchars($f['food_name']);
                                 $fprice = number_format($f['price'], 2);
-                                $fimg = !empty($f['image']) ? 'uploads/' . htmlspecialchars($f['image']) : 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?q=80&w=200&auto=format&fit=crop';
+                                $fimg = htmlspecialchars(get_food_image_url($f['image'] ?? ''));
                                 $is_on = ($f['is_available'] ?? 1) == 1;
                                 $cat_name = $category_labels[$f['category'] ?? 'main'] ?? '🍽️ เมนูทั่วไป';
                         ?>
@@ -1948,14 +1949,17 @@ try {
                 return;
             }
 
+            const foodImgBase = <?= json_encode(get_food_image_base_url()); ?>;
+            const foodImgPlaceholder = <?= json_encode(FOOD_IMAGE_PLACEHOLDER); ?>;
             let html = '';
             foods.forEach(f => {
                 const fid = f.food_id;
                 const fname = escapeHtml(f.food_name);
                 const fprice = parseFloat(f.price).toFixed(2);
-                let fimg = 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?q=80&w=200&auto=format&fit=crop';
+                let fimg = foodImgPlaceholder;
                 if (f.image && f.image.trim() !== '') {
-                    fimg = f.image.startsWith('http') ? f.image : ('uploads/' + escapeHtml(f.image));
+                    const rawImg = f.image.trim();
+                    fimg = rawImg.startsWith('http') ? rawImg : (foodImgBase.replace(/\/+$/, '') + '/' + encodeURIComponent(rawImg.split('/').pop()));
                 }
                 const isOn = (f.is_available == 1 || f.is_available === null || f.is_available === undefined);
                 const catName = categoryLabelsMap[f.category] || '🍽️ เมนูทั่วไป';

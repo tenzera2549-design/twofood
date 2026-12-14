@@ -5,6 +5,7 @@ if (session_status() === PHP_SESSION_NONE) {
 }
 require_once 'condb.php';
 require_once 'csrf.php';
+require_once __DIR__ . '/storage.php';
 
 // ลบรายการออกจากตะกร้า
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'delete' && isset($_POST['id'])) {
@@ -898,8 +899,8 @@ if (!empty($_SESSION['cart'])) {
             <div class="dropdown">
                 <button class="dt-cart-hdr-btn dropdown-toggle border-0" type="button" data-bs-toggle="dropdown" style="background:rgba(255,255,255,0.15);">
                     <div class="bg-warning text-dark fw-bold rounded-circle d-flex align-items-center justify-content-center overflow-hidden shadow-sm" style="width:28px;height:28px;font-size:0.85rem;">
-                        <?php if (!empty($_SESSION['profile_image']) && file_exists(__DIR__ . '/uploads/profiles/' . $_SESSION['profile_image'])): ?>
-                            <img src="uploads/profiles/<?= htmlspecialchars($_SESSION['profile_image']); ?>" alt="Profile" style="width:100%;height:100%;object-fit:cover;">
+                        <?php if (!empty($_SESSION['profile_image'])): ?>
+                            <img src="view_profile_img.php?user_id=<?= (int)$_SESSION['user_id']; ?>" alt="Profile" style="width:100%;height:100%;object-fit:cover;" onerror="this.style.display='none';">
                         <?php else: ?>
                             <?= mb_substr($_SESSION['fullname'] ?? 'U', 0, 1, 'UTF-8'); ?>
                         <?php endif; ?>
@@ -1093,7 +1094,7 @@ if (!empty($_SESSION['cart'])) {
                     <?php foreach ($dt_items as $item):
                         $f    = $item['food'];
                         $is_avail = $item['is_available'];
-                        $isrc = !empty($f['image']) ? 'uploads/' . htmlspecialchars($f['image']) : 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?q=80&w=200&auto=format&fit=crop';
+                        $isrc = htmlspecialchars(get_food_image_url($f['image'] ?? ''));
                         $hasDiscount = !empty($f['original_price']) && (float)$f['original_price'] > (float)$f['price'];
                     ?>
                     <div class="dt-cart-item-card <?= !$is_avail ? 'is-unavailable' : ''; ?> <?= $item === end($dt_items) ? 'last-item' : ''; ?>">
@@ -1274,8 +1275,8 @@ if (!empty($_SESSION['cart'])) {
             </a>
             <?php if (isset($_SESSION['user_id'])): ?>
                 <a href="profile.php" class="btn-avatar" title="โปรไฟล์" style="overflow:hidden;">
-                    <?php if (!empty($_SESSION['profile_image']) && file_exists(__DIR__ . '/uploads/profiles/' . $_SESSION['profile_image'])): ?>
-                        <img src="uploads/profiles/<?= htmlspecialchars($_SESSION['profile_image']); ?>" style="width:100%;height:100%;object-fit:cover;">
+                    <?php if (!empty($_SESSION['profile_image'])): ?>
+                        <img src="view_profile_img.php?user_id=<?= (int)$_SESSION['user_id']; ?>" style="width:100%;height:100%;object-fit:cover;" onerror="this.style.display='none';">
                     <?php else: ?>
                         <?= mb_substr($_SESSION['fullname'] ?? 'U', 0, 1, 'UTF-8'); ?>
                     <?php endif; ?>
@@ -1406,7 +1407,7 @@ if (!empty($_SESSION['cart'])) {
                     <?php foreach ($m_items as $it):
                         $f = $it['food'];
                         $is_avail = $it['is_available'];
-                        $isrc = !empty($f['image']) ? 'uploads/' . htmlspecialchars($f['image']) : 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?q=80&w=200&auto=format&fit=crop';
+                        $isrc = htmlspecialchars(get_food_image_url($f['image'] ?? ''));
                     ?>
                     <tr class="<?= !$is_avail ? 'm-item-unavailable' : ''; ?>">
                         <td>
