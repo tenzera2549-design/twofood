@@ -6,7 +6,9 @@
 
 # Sensitive & Production Exclusion
 logs/
-uploads/
+uploads/slips/
+uploads/profiles/
+uploads/student_cards/
 backups*/
 scratch/
 test*
