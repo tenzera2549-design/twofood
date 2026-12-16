@@ -23,7 +23,11 @@ if (!function_exists('storage_env')) {
 
 if (!function_exists('storage_supabase_url')) {
     function storage_supabase_url(): string {
-        return rtrim(storage_env('SUPABASE_URL', ''), '/');
+        $url = rtrim(storage_env('SUPABASE_URL', ''), '/');
+        if ($url === '' || str_contains($url, 'YOUR_PROJECT_REF')) {
+            return '';
+        }
+        return $url;
     }
 }
 
@@ -41,7 +45,11 @@ if (!function_exists('storage_private_bucket')) {
 
 if (!function_exists('storage_is_configured')) {
     function storage_is_configured(): bool {
-        return storage_supabase_url() !== '' && storage_env('SUPABASE_SERVICE_KEY', '') !== '';
+        $serviceKey = storage_env('SUPABASE_SERVICE_KEY', '');
+        if ($serviceKey === '' || str_starts_with($serviceKey, 'YOUR_SUPABASE_')) {
+            return false;
+        }
+        return storage_supabase_url() !== '';
     }
 }
 
@@ -70,6 +78,29 @@ if (!function_exists('get_food_image_base_url')) {
     }
 }
 
+if (!function_exists('resolve_local_upload_filename')) {
+    function resolve_local_upload_filename(string $filename): ?string {
+        $filename = basename($filename);
+        if ($filename === '') {
+            return null;
+        }
+        $uploadsDir = __DIR__ . '/uploads/';
+        if (is_file($uploadsDir . $filename)) {
+            return $filename;
+        }
+        $stem = pathinfo($filename, PATHINFO_FILENAME);
+        if ($stem !== '') {
+            foreach (['webp', 'png', 'jpg', 'jpeg'] as $ext) {
+                $candidate = $stem . '.' . $ext;
+                if (is_file($uploadsDir . $candidate)) {
+                    return $candidate;
+                }
+            }
+        }
+        return null;
+    }
+}
+
 if (!function_exists('get_food_image_url')) {
     function get_food_image_url(?string $img): string {
         $img = trim((string)$img);
@@ -84,7 +115,11 @@ if (!function_exists('get_food_image_url')) {
         if ($publicBase !== '') {
             return $publicBase . '/' . rawurlencode($filename);
         }
-        return 'uploads/' . rawurlencode($filename);
+        $resolved = resolve_local_upload_filename($filename);
+        if ($resolved !== null) {
+            return 'uploads/' . rawurlencode($resolved);
+        }
+        return FOOD_IMAGE_PLACEHOLDER;
     }
 }
 

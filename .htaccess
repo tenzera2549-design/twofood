@@ -1,0 +1,9 @@
+# บล็อกการเข้าถึงไฟล์ Sensitive Files ผ่านเบราว์เซอร์
+<FilesMatch "(^\.env|\.gitignore|\.git|composer\.(json|lock))$">
+    Order Deny,Allow
+    Deny from all
+</FilesMatch>
+
+# ป้องกัน Directory Browsing (ห้ามลิสต์รายชื่อไฟล์ในโฟลเดอร์)
+Options -Indexes
+
