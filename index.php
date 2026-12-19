@@ -180,6 +180,7 @@ function getTierBadge(int $rank): array {
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="tf-logged-in" content="<?= isset($_SESSION['user_id']) ? '1' : '0' ?>">
     <meta name="csrf-token" content="<?= htmlspecialchars(csrf_token()) ?>">
     <title>TwoFood - สั่งอาหารออนไลน์ อร่อย สดใหม่ ส่งตรงถึงคุณ</title>
     
@@ -193,8 +194,8 @@ function getTierBadge(int $rank): array {
     <!-- Bootstrap Icons -->
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.0/font/bootstrap-icons.css">
     <!-- Custom Style System -->
-    <link rel="stylesheet" href="assets/css/style.css">
-    <link rel="stylesheet" href="assets/css/chat.css">
+    <link rel="stylesheet" href="<?= htmlspecialchars(asset_url('assets/css/style.css')); ?>">
+    <link rel="stylesheet" href="<?= htmlspecialchars(asset_url('assets/css/chat.css')); ?>">
     <style>
         /* ============================================================
            DESKTOP REDESIGN STYLES — min-width 768px (Purple Theme)
@@ -1905,10 +1906,24 @@ function getTierBadge(int $rank): array {
 
             const modalEl = document.getElementById('foodAddonModal');
             if (modalEl && typeof bootstrap !== 'undefined' && bootstrap.Modal) {
+                if (document.activeElement && modalEl.contains(document.activeElement)) {
+                    document.activeElement.blur();
+                }
                 const modalInstance = bootstrap.Modal.getOrCreateInstance(modalEl);
                 if (modalInstance) modalInstance.hide();
             }
         }
+
+        document.addEventListener('DOMContentLoaded', function () {
+            const addonModalEl = document.getElementById('foodAddonModal');
+            if (addonModalEl) {
+                addonModalEl.addEventListener('hide.bs.modal', function () {
+                    if (document.activeElement && addonModalEl.contains(document.activeElement)) {
+                        document.activeElement.blur();
+                    }
+                });
+            }
+        });
 
         function escapeHtml(str) {
             if (!str) return '';
@@ -2120,7 +2135,7 @@ function getTierBadge(int $rank): array {
             setInterval(checkRealtimeMenuStatus, 3000);
         });
     </script>
-    <script src="assets/js/chat.js"></script>
-    <script src="assets/js/customer-notifications.js"></script>
+    <script src="<?= htmlspecialchars(asset_url('assets/js/chat.js')); ?>"></script>
+    <script src="<?= htmlspecialchars(asset_url('assets/js/customer-notifications.js')); ?>"></script>
 </body>
 </html>

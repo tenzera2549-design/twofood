@@ -28,14 +28,32 @@ if (!$is_staff && !$is_owner) {
     exit('ปฏิเสธการเข้าถึงรูปโปรไฟล์');
 }
 
+function output_default_avatar_svg(string $initial = 'U'): void {
+    $ch = htmlspecialchars(mb_strtoupper(mb_substr(trim($initial) !== '' ? $initial : 'U', 0, 1, 'UTF-8'), 'UTF-8'), ENT_QUOTES, 'UTF-8');
+    $svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">'
+        . '<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">'
+        . '<stop offset="0%" stop-color="#facc15"/><stop offset="100%" stop-color="#f59e0b"/>'
+        . '</linearGradient></defs>'
+        . '<rect width="128" height="128" rx="64" fill="url(#g)"/>'
+        . '<text x="64" y="80" text-anchor="middle" font-family="Prompt,Arial,sans-serif" font-size="54" font-weight="800" fill="#1e1b4b">' . $ch . '</text>'
+        . '</svg>';
+    header('Content-Type: image/svg+xml; charset=utf-8');
+    header('Content-Length: ' . strlen($svg));
+    header('Cache-Control: private, max-age=300');
+    header('X-Content-Type-Options: nosniff');
+    echo $svg;
+    exit();
+}
+
 try {
-    $stmt = $conn->prepare("SELECT profile_image FROM users WHERE user_id = ?");
+    $stmt = $conn->prepare("SELECT profile_image, fullname FROM users WHERE user_id = ?");
     $stmt->execute([$target_user_id]);
-    $profile_image = $stmt->fetchColumn();
+    $user_row = $stmt->fetch(PDO::FETCH_ASSOC);
+    $profile_image = $user_row['profile_image'] ?? '';
+    $fallback_initial = (string)($user_row['fullname'] ?? ($_SESSION['fullname'] ?? 'U'));
 
     if (empty($profile_image)) {
-        http_response_code(404);
-        exit('ไม่พบรูปโปรไฟล์');
+        output_default_avatar_svg($fallback_initial);
     }
 
     $filename = basename((string)$profile_image);
@@ -60,8 +78,7 @@ try {
     }
 
     if ($body === '') {
-        http_response_code(404);
-        exit('ไม่พบไฟล์รูปโปรไฟล์');
+        output_default_avatar_svg($fallback_initial);
     }
 
     $finfo = new finfo(FILEINFO_MIME_TYPE);

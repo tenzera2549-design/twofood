@@ -51,3 +51,25 @@ if (session_status() === PHP_SESSION_NONE) {
     ]);
 }
 
+// 5. Base path / asset_url helper (รองรับทั้ง root domain บน Render และ subfolder บน localhost)
+if (!function_exists('app_base_path')) {
+    function app_base_path(): string {
+        $script = str_replace('\\', '/', (string)($_SERVER['SCRIPT_NAME'] ?? ''));
+        $dir = rtrim(str_replace('\\', '/', dirname($script)), '/');
+        if ($dir === '.' || $dir === '') {
+            return '';
+        }
+        return $dir;
+    }
+}
+
+if (!function_exists('asset_url')) {
+    function asset_url(string $path): string {
+        $clean = ltrim($path, '/');
+        $base  = app_base_path();
+        $fullPath = __DIR__ . '/' . $clean;
+        $ver = is_file($fullPath) ? ('?v=' . filemtime($fullPath)) : '';
+        return ($base !== '' ? $base : '') . '/' . $clean . $ver;
+    }
+}
+
