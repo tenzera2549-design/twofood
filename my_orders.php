@@ -172,11 +172,12 @@ if (!empty($_SESSION['cart'])) {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
     <meta name="csrf-token" content="<?= htmlspecialchars(csrf_token()) ?>">
+    <meta name="tf-logged-in" content="<?= isset($_SESSION['user_id']) ? '1' : '0' ?>">
     <title>ติดตามออเดอร์ของฉัน - TwoFood</title>
     <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700;800&family=Kanit:wght@400;600;700&display=swap" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.0/font/bootstrap-icons.css">
-    <link rel="stylesheet" href="assets/css/chat.css">
+    <link rel="stylesheet" href="<?= htmlspecialchars(asset_url('assets/css/chat.css')); ?>">
     <style>
         /* ============================================================
            DESKTOP STYLES (>= 768px) — PURPLE THEME & HIGHLIGHTED SIDEBAR
@@ -1522,9 +1523,8 @@ if (!empty($_SESSION['cart'])) {
                         </div>
                         <div class="mo-slip-box">
                             <?php if (!empty($row['slip_image'])): ?>
-                                <img src="view_slip.php?order_id=<?= (int)$row['order_id']; ?>" class="mo-slip-img" alt="สลิป" onclick="showSlipModal('view_slip.php?order_id=<?= (int)$row['order_id']; ?>', '<?= (int)$row['order_id']; ?>')">
-                                <button type="button" class="mo-slip-btn" onclick="showSlipModal('view_slip.php?order_id=<?= (int)$row['order_id']; ?>', '<?= (int)$row['order_id']; ?>')"
-                                    <i class="bi bi-search"></i> ดูสลิป
+                                <button type="button" class="mo-slip-btn" onclick="showSlipModal('view_slip.php?order_id=<?= (int)$row['order_id']; ?>', '<?= (int)$row['order_id']; ?>')">
+                                    <i class="bi bi-receipt"></i> ดูสลิป
                                 </button>
                             <?php else: ?>
                                 <span style="font-size:0.72rem;color:#94a3b8;font-weight:600;">ไม่มีสลิป</span>
@@ -1620,7 +1620,12 @@ if (!empty($_SESSION['cart'])) {
                     <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                 </div>
                 <div class="modal-body text-center p-4">
-                    <img id="modalSlipImage" src="" class="slip-full-img" alt="สลิปโอนเงิน">
+                    <img id="modalSlipImage" src="" class="slip-full-img" alt="สลิปโอนเงิน" style="display:none;">
+                    <div id="modalSlipError" class="py-4 text-muted" style="display:none;">
+                        <i class="bi bi-file-earmark-x fs-1 d-block mb-2 text-secondary"></i>
+                        <div class="fw-bold text-dark">ไม่พบไฟล์สลิปการโอนเงิน</div>
+                        <div class="small">ไฟล์สลิปของออเดอร์เก่าอาจถูกลบจากการรีสตาร์ทเซิร์ฟเวอร์</div>
+                    </div>
                 </div>
                 <div class="modal-footer border-0 pt-0">
                     <button type="button" class="btn btn-secondary rounded-pill px-4" data-bs-dismiss="modal">ปิด</button>
@@ -1691,10 +1696,36 @@ if (!empty($_SESSION['cart'])) {
         }
 
         function showSlipModal(src, id) {
-            document.getElementById('modalSlipImage').src = src;
+            const imgEl = document.getElementById('modalSlipImage');
+            const errEl = document.getElementById('modalSlipError');
+            if (errEl) errEl.style.display = 'none';
+            if (imgEl) {
+                imgEl.style.display = 'block';
+                imgEl.onerror = function () {
+                    imgEl.style.display = 'none';
+                    if (errEl) errEl.style.display = 'block';
+                };
+                imgEl.src = src;
+            }
             document.getElementById('slipModalTitle').innerText = 'สลิปโอนเงิน (ออเดอร์ #' + id + ')';
-            new bootstrap.Modal(document.getElementById('slipModal')).show();
+            const modalEl = document.getElementById('slipModal');
+            if (modalEl && typeof bootstrap !== 'undefined' && bootstrap.Modal) {
+                bootstrap.Modal.getOrCreateInstance(modalEl).show();
+            }
         }
+
+        document.addEventListener('DOMContentLoaded', function () {
+            ['slipModal', 'reviewModal'].forEach(function (modalId) {
+                const el = document.getElementById(modalId);
+                if (el) {
+                    el.addEventListener('hide.bs.modal', function () {
+                        if (document.activeElement && el.contains(document.activeElement)) {
+                            document.activeElement.blur();
+                        }
+                    });
+                }
+            });
+        });
 
         const starLabels = { 1:'ควรปรับปรุง (1 ดาว)', 2:'พอใช้ (2 ดาว)', 3:'ปานกลาง (3 ดาว)', 4:'ดี (4 ดาว)', 5:'ดีมาก (5 ดาว)' };
 
@@ -1830,7 +1861,7 @@ if (!empty($_SESSION['cart'])) {
             }, 5000);
         });
     </script>
-    <script src="assets/js/chat.js"></script>
-    <script src="assets/js/customer-notifications.js"></script>
+    <script src="<?= htmlspecialchars(asset_url('assets/js/chat.js')); ?>"></script>
+    <script src="<?= htmlspecialchars(asset_url('assets/js/customer-notifications.js')); ?>"></script>
 </body>
 </html>
