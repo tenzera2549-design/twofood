@@ -1852,13 +1852,22 @@ if (!empty($_SESSION['cart'])) {
                 });
             });
 
-            // Auto-refresh หน้าจอทุก 5 วินาที (หากไม่มี Modal แจ้งเตือน หรือ Chat Drawer เปิดค้างอยู่)
-            setInterval(() => {
-                const isChatActive = document.getElementById('tf-chat-drawer') && document.getElementById('tf-chat-drawer').classList.contains('active');
-                if (!document.getElementById('foodReadyModal') && !isChatActive) {
-                    window.location.reload();
-                }
-            }, 5000);
+            // ฟัง event เมื่อสถานะออเดอร์เปลี่ยนจาก customer-notifications.js (อัปเดตเฉพาะจุด ไม่รีโหลดทั้งหน้า)
+            window.addEventListener('tf:orderStatusUpdated', function (e) {
+                const ord = e && e.detail ? e.detail : null;
+                if (!ord || !ord.order_id) return;
+                const statusMap = {
+                    pending:   '⏳ รอดำเนินการ',
+                    cooking:   '🍳 กำลังทำอาหาร',
+                    completed: '✅ พร้อมรับ / เสร็จแล้ว',
+                    cancelled: '❌ ยกเลิกแล้ว'
+                };
+                const nextLabel = statusMap[String(ord.status || '').toLowerCase()];
+                if (!nextLabel) return;
+                document.querySelectorAll('[data-order-status-id="' + ord.order_id + '"]').forEach(el => {
+                    el.textContent = nextLabel;
+                });
+            });
         });
     </script>
     <script src="<?= htmlspecialchars(asset_url('assets/js/chat.js')); ?>"></script>
