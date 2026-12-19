@@ -104,6 +104,7 @@ if (!empty($_SESSION['cart'])) {
                     }
                 }
                 $item['addons'] = $item_addons;
+                $item['item_note'] = trim((string)($_SESSION['cart_addons'][$item_key]['note'] ?? ''));
                 $item['effective_price'] = (float)$item['price'] + $addon_sum;
                 $item['subtotal'] = $item['effective_price'] * $qty_int;
                 if ($is_on) {
@@ -1249,6 +1250,11 @@ function getTierBadge(int $rank): array {
                                                 + <?= htmlspecialchars(implode(', ', array_map(function($a){ return $a['name']; }, $citem['addons']))) ?>
                                             </div>
                                         <?php endif; ?>
+                                        <?php if (!empty($citem['item_note'])): ?>
+                                            <div class="text-purple" style="font-size:0.68rem; line-height:1.2; color:#7c3aed;">
+                                                <i class="bi bi-chat-left-text me-1"></i><?= htmlspecialchars($citem['item_note']) ?>
+                                            </div>
+                                        <?php endif; ?>
                                         <div class="text-purple fw-bold <?= !$c_avail ? 'text-decoration-line-through text-muted' : ''; ?>" style="font-size: 0.78rem; color: #7c3aed;"><?= number_format($citem['effective_price'] ?? $citem['price'], 2); ?> ฿</div>
                                     </div>
                                     <div class="d-flex align-items-center gap-1">
@@ -1544,11 +1550,24 @@ function getTierBadge(int $rank): array {
                             <span class="text-muted small">ราคาเริ่มต้น: <span class="fw-bold text-dark font-monospace" id="addonModalBasePrice">0.00 ฿</span></span>
                         </div>
                     </div>
-                    <div class="mb-3">
+                    <div class="mb-3" id="addonModalOptionsSection">
                         <label class="form-label fw-bold text-dark small mb-2"><i class="bi bi-check2-square text-primary me-1"></i> ตัวเลือกเสริม (เลือกได้หลายอย่าง):</label>
-                        <div id="addonModalList" style="max-height: 240px; overflow-y: auto;">
+                        <div id="addonModalList" style="max-height: 220px; overflow-y: auto;">
                             <!-- Checkbox items rendered via JS -->
                         </div>
+                    </div>
+                    <div class="mb-3">
+                        <label for="addonModalNote" class="form-label fw-bold text-dark small mb-2">
+                            <i class="bi bi-chat-left-text-fill me-1" style="color:#7c3aed;"></i> คำสั่งเสริมถึงร้าน <span class="text-muted fw-normal">(ไม่บังคับ)</span>
+                        </label>
+                        <div class="d-flex flex-wrap gap-1 mb-2">
+                            <button type="button" class="btn btn-sm rounded-pill px-2.5 py-1 border" style="font-size:0.75rem; background:#f8fafc; color:#475569;" onclick="appendAddonNoteTag('ไม่เอาเผ็ด')">ไม่เอาเผ็ด</button>
+                            <button type="button" class="btn btn-sm rounded-pill px-2.5 py-1 border" style="font-size:0.75rem; background:#f8fafc; color:#475569;" onclick="appendAddonNoteTag('เผ็ดน้อย')">เผ็ดน้อย</button>
+                            <button type="button" class="btn btn-sm rounded-pill px-2.5 py-1 border" style="font-size:0.75rem; background:#f8fafc; color:#475569;" onclick="appendAddonNoteTag('ไม่ใส่ผัก')">ไม่ใส่ผัก</button>
+                            <button type="button" class="btn btn-sm rounded-pill px-2.5 py-1 border" style="font-size:0.75rem; background:#f8fafc; color:#475569;" onclick="appendAddonNoteTag('ไม่ใส่ผงชูรส')">ไม่ใส่ผงชูรส</button>
+                            <button type="button" class="btn btn-sm rounded-pill px-2.5 py-1 border" style="font-size:0.75rem; background:#f8fafc; color:#475569;" onclick="appendAddonNoteTag('แยกน้ำ')">แยกน้ำ</button>
+                        </div>
+                        <input type="text" id="addonModalNote" class="form-control rounded-3" maxlength="120" placeholder="เช่น ไม่เอาเผ็ด, ไม่ใส่ผัก, แยกน้ำ..." style="font-size:0.88rem; border:1.5px solid #e2e8f0;">
                     </div>
                     <div class="p-3 rounded-3 d-flex align-items-center justify-content-between mb-3" style="background: #f5f3ff; border: 1.5px solid #ddd6fe;">
                         <span class="fw-bold text-dark" style="font-size:0.95rem;">ราคารวมจานนี้:</span>
@@ -1749,6 +1768,10 @@ function getTierBadge(int $rank): array {
                             const addonNames = item.addons.map(a => escapeHtml(a.name)).join(', ');
                             addonsHtml = `<div class="text-muted" style="font-size:0.68rem; line-height:1.2;">+ ${addonNames}</div>`;
                         }
+                        let noteHtml = '';
+                        if (item.item_note && item.item_note.trim() !== '') {
+                            noteHtml = `<div style="font-size:0.68rem; line-height:1.2; color:#7c3aed;"><i class="bi bi-chat-left-text me-1"></i>${escapeHtml(item.item_note)}</div>`;
+                        }
 
                         html += `
                             <div class="dt-cart-item ${!isAvail ? 'border border-danger-subtle bg-danger-subtle bg-opacity-25' : ''}">
@@ -1759,6 +1782,7 @@ function getTierBadge(int $rank): array {
                                         ${!isAvail ? '<span class="badge bg-danger rounded-pill ms-1" style="font-size:0.6rem;">ปิดขาย</span>' : ''}
                                     </div>
                                     ${addonsHtml}
+                                    ${noteHtml}
                                     <div class="text-purple fw-bold ${!isAvail ? 'text-decoration-line-through text-muted' : ''}" style="font-size: 0.78rem; color: #7c3aed;">${priceFormatted} ฿</div>
                                 </div>
                                 <div class="d-flex align-items-center gap-1">
@@ -1788,54 +1812,69 @@ function getTierBadge(int $rank): array {
         const ALL_ACTIVE_ADDONS = <?= json_encode($all_active_addons, JSON_UNESCAPED_UNICODE) ?>;
         let currentAddonFood = null;
 
+        function appendAddonNoteTag(tag) {
+            const noteInput = document.getElementById('addonModalNote');
+            if (!noteInput) return;
+            const current = noteInput.value.trim();
+            if (!current) {
+                noteInput.value = tag;
+            } else if (!current.split(',').map(s => s.trim()).includes(tag)) {
+                noteInput.value = current + ', ' + tag;
+            }
+            noteInput.focus();
+        }
+
         function handleAddToCartClick(foodId, foodName, basePrice) {
             const availableAddons = ALL_ACTIVE_ADDONS.filter(a => a.menu_id === null || a.menu_id === '' || a.menu_id === undefined || parseInt(a.menu_id, 10) === parseInt(foodId, 10));
-
-            if (availableAddons.length === 0) {
-                updateCartItemAjax(foodId, 'add', []);
-                return;
-            }
 
             currentAddonFood = { id: foodId, name: foodName, basePrice: parseFloat(basePrice) };
             
             document.getElementById('addonModalFoodName').textContent = foodName;
             document.getElementById('addonModalBasePrice').textContent = parseFloat(basePrice).toFixed(2) + ' ฿';
+            const noteInput = document.getElementById('addonModalNote');
+            if (noteInput) noteInput.value = '';
             
+            const optionsSection = document.getElementById('addonModalOptionsSection');
             const listEl = document.getElementById('addonModalList');
             listEl.innerHTML = '';
 
-            availableAddons.forEach(ad => {
-                const itemRow = document.createElement('label');
-                itemRow.className = 'addon-option-item';
-                itemRow.style.cssText = 'display:flex; align-items:center; justify-content:space-between; padding:10px 14px; background:#f8fafc; border:1.5px solid #e2e8f0; border-radius:12px; margin-bottom:8px; cursor:pointer; transition:all 0.2s ease;';
+            if (availableAddons.length === 0) {
+                if (optionsSection) optionsSection.style.display = 'none';
+            } else {
+                if (optionsSection) optionsSection.style.display = '';
+                availableAddons.forEach(ad => {
+                    const itemRow = document.createElement('label');
+                    itemRow.className = 'addon-option-item';
+                    itemRow.style.cssText = 'display:flex; align-items:center; justify-content:space-between; padding:10px 14px; background:#f8fafc; border:1.5px solid #e2e8f0; border-radius:12px; margin-bottom:8px; cursor:pointer; transition:all 0.2s ease;';
 
-                const leftWrap = document.createElement('div');
-                leftWrap.style.cssText = 'display:flex; align-items:center; gap:10px;';
+                    const leftWrap = document.createElement('div');
+                    leftWrap.style.cssText = 'display:flex; align-items:center; gap:10px;';
 
-                const checkbox = document.createElement('input');
-                checkbox.type = 'checkbox';
-                checkbox.className = 'addon-checkbox form-check-input';
-                checkbox.value = ad.id;
-                checkbox.dataset.price = ad.price;
-                checkbox.addEventListener('change', updateAddonModalTotal);
+                    const checkbox = document.createElement('input');
+                    checkbox.type = 'checkbox';
+                    checkbox.className = 'addon-checkbox form-check-input';
+                    checkbox.value = ad.id;
+                    checkbox.dataset.price = ad.price;
+                    checkbox.addEventListener('change', updateAddonModalTotal);
 
-                const nameSpan = document.createElement('span');
-                nameSpan.className = 'fw-bold text-dark';
-                nameSpan.style.fontSize = '0.9rem';
-                nameSpan.textContent = ad.name;
+                    const nameSpan = document.createElement('span');
+                    nameSpan.className = 'fw-bold text-dark';
+                    nameSpan.style.fontSize = '0.9rem';
+                    nameSpan.textContent = ad.name;
 
-                leftWrap.appendChild(checkbox);
-                leftWrap.appendChild(nameSpan);
+                    leftWrap.appendChild(checkbox);
+                    leftWrap.appendChild(nameSpan);
 
-                const priceSpan = document.createElement('span');
-                priceSpan.className = 'text-success fw-bold font-monospace';
-                priceSpan.style.fontSize = '0.85rem';
-                priceSpan.textContent = (parseFloat(ad.price) > 0 ? ('+' + parseFloat(ad.price).toFixed(2) + ' ฿') : 'ฟรี');
+                    const priceSpan = document.createElement('span');
+                    priceSpan.className = 'text-success fw-bold font-monospace';
+                    priceSpan.style.fontSize = '0.85rem';
+                    priceSpan.textContent = (parseFloat(ad.price) > 0 ? ('+' + parseFloat(ad.price).toFixed(2) + ' ฿') : 'ฟรี');
 
-                itemRow.appendChild(leftWrap);
-                itemRow.appendChild(priceSpan);
-                listEl.appendChild(itemRow);
-            });
+                    itemRow.appendChild(leftWrap);
+                    itemRow.appendChild(priceSpan);
+                    listEl.appendChild(itemRow);
+                });
+            }
 
             updateAddonModalTotal();
             const modalEl = document.getElementById('foodAddonModal');
@@ -1859,8 +1898,10 @@ function getTierBadge(int $rank): array {
             if (!currentAddonFood) return;
             const checkboxes = document.querySelectorAll('#addonModalList .addon-checkbox:checked');
             const selectedIds = Array.from(checkboxes).map(cb => parseInt(cb.value, 10));
+            const noteInput = document.getElementById('addonModalNote');
+            const itemNote = noteInput ? noteInput.value.trim() : '';
 
-            updateCartItemAjax(currentAddonFood.id, 'add', selectedIds);
+            updateCartItemAjax(currentAddonFood.id, 'add', selectedIds, itemNote);
 
             const modalEl = document.getElementById('foodAddonModal');
             if (modalEl && typeof bootstrap !== 'undefined' && bootstrap.Modal) {
@@ -1876,7 +1917,7 @@ function getTierBadge(int $rank): array {
             return d.innerHTML;
         }
 
-        function updateCartItemAjax(foodId, action, addonIds = []) {
+        function updateCartItemAjax(foodId, action, addonIds = [], itemNote = '') {
             let options = { method: 'GET' };
             let url = 'cart_update.php';
 
@@ -1884,6 +1925,9 @@ function getTierBadge(int $rank): array {
                 let bodyStr = 'id=' + encodeURIComponent(foodId) + '&action=' + encodeURIComponent(action) + '&csrf_token=' + encodeURIComponent('<?= csrf_token(); ?>');
                 if (Array.isArray(addonIds) && addonIds.length > 0) {
                     bodyStr += '&addon_ids=' + encodeURIComponent(JSON.stringify(addonIds));
+                }
+                if (itemNote && itemNote.trim() !== '') {
+                    bodyStr += '&item_note=' + encodeURIComponent(itemNote.trim());
                 }
                 options = {
                     method: 'POST',

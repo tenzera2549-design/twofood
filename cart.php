@@ -1047,6 +1047,7 @@ if (!empty($_SESSION['cart'])) {
                             'sub'             => $sub,
                             'effective_price' => $effective_unit_price,
                             'addons'          => $addons_list,
+                            'item_note'       => trim((string)($_SESSION['cart_addons'][$fid]['note'] ?? '')),
                             'id'              => (string)$fid,
                             'is_available'    => $is_on
                         ];
@@ -1116,6 +1117,11 @@ if (!empty($_SESSION['cart'])) {
                             <?php if (!empty($item['addons'])): ?>
                             <div class="text-muted small mt-1" style="font-size:0.82rem;">
                                 <i class="bi bi-plus-circle text-primary me-1"></i><?= htmlspecialchars(implode(', ', array_map(function($a) { return $a['name'] . ' (+' . number_format($a['price'], 0) . '฿)'; }, $item['addons']))); ?>
+                            </div>
+                            <?php endif; ?>
+                            <?php if (!empty($item['item_note'])): ?>
+                            <div class="small mt-1 fw-semibold" style="font-size:0.82rem; color:#7c3aed;">
+                                <i class="bi bi-chat-left-text-fill me-1"></i>หมายเหตุ: <?= htmlspecialchars($item['item_note']); ?>
                             </div>
                             <?php endif; ?>
                             <?php if (!$is_avail): ?>
@@ -1362,6 +1368,7 @@ if (!empty($_SESSION['cart'])) {
                         'sum'             => $sm,
                         'effective_price' => $effective_unit_price,
                         'addons'          => $m_addons_list,
+                        'item_note'       => trim((string)($_SESSION['cart_addons'][$fid]['note'] ?? '')),
                         'id'              => (string)$fid,
                         'is_available'    => $is_on
                     ];
@@ -1419,6 +1426,11 @@ if (!empty($_SESSION['cart'])) {
                                     <?php if (!empty($it['addons'])): ?>
                                         <div class="text-muted" style="font-size:0.7rem;line-height:1.2;">
                                             + <?= htmlspecialchars(implode(', ', array_map(function($a) { return $a['name']; }, $it['addons']))); ?>
+                                        </div>
+                                    <?php endif; ?>
+                                    <?php if (!empty($it['item_note'])): ?>
+                                        <div style="font-size:0.7rem;line-height:1.2;color:#7c3aed;">
+                                            <i class="bi bi-chat-left-text me-1"></i><?= htmlspecialchars($it['item_note']); ?>
                                         </div>
                                     <?php endif; ?>
                                     <?php if (!$is_avail): ?>

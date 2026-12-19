@@ -69,14 +69,21 @@ if ($raw_id !== null && $raw_id !== '') {
                 }
 
                 $valid_addons = getValidAddonsForFood($conn, $food_id, $raw_addons);
-                if (!empty($valid_addons)) {
+                $item_note = trim((string)($_POST['item_note'] ?? ''));
+                $item_note = preg_replace('/\s+/u', ' ', $item_note);
+                if (mb_strlen($item_note, 'UTF-8') > 120) {
+                    $item_note = mb_substr($item_note, 0, 120, 'UTF-8');
+                }
+
+                if (!empty($valid_addons) || $item_note !== '') {
                     $valid_ids = array_map(function($a) { return (int)$a['id']; }, $valid_addons);
                     sort($valid_ids);
-                    $addon_hash = substr(md5(implode(',', $valid_ids)), 0, 8);
+                    $addon_hash = substr(md5(implode(',', $valid_ids) . '|' . $item_note), 0, 8);
                     $item_key = $food_id . '_' . $addon_hash;
                     $_SESSION['cart_addons'][$item_key] = [
                         'food_id'   => $food_id,
-                        'addon_ids' => $valid_ids
+                        'addon_ids' => $valid_ids,
+                        'note'      => $item_note
                     ];
                 } else {
                     $item_key = (string)$food_id;
@@ -169,6 +176,7 @@ if (!empty($_SESSION['cart'])) {
             $f['subtotal']          = $sub;
             $f['is_available']      = $is_available ? 1 : 0;
             $f['addons']            = $addons_list;
+            $f['item_note']         = trim((string)($_SESSION['cart_addons'][$item_key]['note'] ?? ''));
             $cartItems[]            = $f;
         }
     }

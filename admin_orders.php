@@ -89,10 +89,18 @@ if (!in_array($current_tab, $allowed_tabs)) {
     $current_tab = 'active';
 }
 
-// --- Sort mode handling ---
-$current_sort = strtolower(trim($_GET['sort'] ?? 'pickup'));
-if (!in_array($current_sort, ['order', 'pickup'], true)) {
-    $current_sort = 'pickup';
+// --- Sort mode handling (ค่าเริ่มต้นเรียงตามเวลาสั่งซื้อ: เก่าก่อน เพื่อป้องกันออเดอร์ตกหล่น) ---
+$explicit_sort = isset($_GET['sort']);
+$current_sort = strtolower(trim($_GET['sort'] ?? 'order'));
+if (!in_array($current_sort, ['order', 'pickup', 'newest'], true)) {
+    $current_sort = 'order';
+}
+
+$order_by_sql = "o.created_at ASC, o.order_id ASC";
+if ($current_sort === 'pickup') {
+    $order_by_sql = "o.pickup_time ASC NULLS LAST, o.created_at ASC, o.order_id ASC";
+} elseif ($current_sort === 'newest' || (!$explicit_sort && in_array($current_tab, ['completed', 'cancelled', 'all'], true))) {
+    $order_by_sql = "o.created_at DESC, o.order_id DESC";
 }
 
 $where_clause = "";
@@ -118,32 +126,26 @@ $sql_orders = "SELECT
     o.slip_image,
     o.created_at,
     o.total_amount,
+    o.total_price AS order_total_price,
     COALESCE(o.delivery_type, 'pickup') AS delivery_type,
     o.delivery_lat,
     o.delivery_lng,
     o.delivery_note,
     o.delivery_phone,
+    u.phone AS user_phone,
     COALESCE(o.delivery_fee, 0) AS delivery_fee,
     CASE 
         WHEN o.customer_name IS NOT NULL AND o.customer_name != '' THEN o.customer_name
         WHEN u.fullname IS NOT NULL AND u.fullname != '' THEN u.fullname
         ELSE 'ลูกค้าทั่วไป'
     END AS display_name,
-    STRING_AGG(f.food_name, ', ' ORDER BY f.food_name) AS food_items,
-    STRING_AGG(CONCAT(od.quantity), ', ' ORDER BY f.food_name) AS quantities,
-    STRING_AGG(CONCAT(od.food_id), ', ' ORDER BY f.food_name) AS food_ids,
-    COALESCE(o.total_amount, SUM(od.quantity * od.price)) AS total_price
+    COALESCE(o.total_amount, o.total_price, SUM(od.quantity * od.price)) AS total_price
 FROM orders o
 LEFT JOIN users u ON o.user_id = u.user_id
 LEFT JOIN order_details od ON o.order_id = od.order_id
-LEFT JOIN foods f ON od.food_id = f.food_id
 $where_clause
-GROUP BY o.order_id, o.status, o.pickup_time, o.slip_image, o.created_at, o.total_amount, o.customer_name, u.fullname, o.delivery_type, o.delivery_lat, o.delivery_lng, o.delivery_note, o.delivery_phone, o.delivery_fee
-ORDER BY " . (in_array($current_tab, ['completed', 'cancelled', 'all']) 
-    ? "o.created_at DESC" 
-    : ($current_sort === 'pickup' 
-        ? "o.pickup_time ASC NULLS LAST, o.created_at ASC" 
-        : "o.created_at ASC"));
+GROUP BY o.order_id, o.status, o.pickup_time, o.slip_image, o.created_at, o.total_amount, o.total_price, o.customer_name, u.fullname, u.phone, o.delivery_type, o.delivery_lat, o.delivery_lng, o.delivery_note, o.delivery_phone, o.delivery_fee
+ORDER BY $order_by_sql";
 
 try {
     $stmt_orders = $conn->query($sql_orders);
@@ -159,32 +161,26 @@ try {
             o.slip_image,
             o.created_at,
             o.total_amount,
+            o.total_price AS order_total_price,
             'pickup' AS delivery_type,
             NULL AS delivery_lat,
             NULL AS delivery_lng,
             NULL AS delivery_note,
             NULL AS delivery_phone,
+            u.phone AS user_phone,
             0 AS delivery_fee,
             CASE 
                 WHEN o.customer_name IS NOT NULL AND o.customer_name != '' THEN o.customer_name
                 WHEN u.fullname IS NOT NULL AND u.fullname != '' THEN u.fullname
                 ELSE 'ลูกค้าทั่วไป'
             END AS display_name,
-            STRING_AGG(f.food_name, ', ' ORDER BY f.food_name) AS food_items,
-            STRING_AGG(CONCAT(od.quantity), ', ' ORDER BY f.food_name) AS quantities,
-            STRING_AGG(CONCAT(od.food_id), ', ' ORDER BY f.food_name) AS food_ids,
-            COALESCE(o.total_amount, SUM(od.quantity * od.price)) AS total_price
+            COALESCE(o.total_amount, o.total_price, SUM(od.quantity * od.price)) AS total_price
         FROM orders o
         LEFT JOIN users u ON o.user_id = u.user_id
         LEFT JOIN order_details od ON o.order_id = od.order_id
-        LEFT JOIN foods f ON od.food_id = f.food_id
         $where_clause
-        GROUP BY o.order_id, o.status, o.pickup_time, o.slip_image, o.created_at, o.total_amount, o.customer_name, u.fullname
-        ORDER BY " . (in_array($current_tab, ['completed', 'cancelled', 'all']) 
-            ? "o.created_at DESC" 
-            : ($current_sort === 'pickup' 
-                ? "o.pickup_time ASC NULLS LAST, o.created_at ASC" 
-                : "o.created_at ASC"));
+        GROUP BY o.order_id, o.status, o.pickup_time, o.slip_image, o.created_at, o.total_amount, o.total_price, o.customer_name, u.fullname, u.phone
+        ORDER BY $order_by_sql";
         $stmt_orders = $conn->query($sql_fallback);
         $orders_active = $stmt_orders->fetchAll(PDO::FETCH_ASSOC);
     } catch (Exception $e2) {
@@ -192,13 +188,32 @@ try {
     }
 }
 
-// ดึง Add-ons สำหรับออเดอร์ทั้งหมดที่โหลดมา
+// ดึงรายการอาหารและ Add-ons สำหรับออเดอร์ทั้งหมดที่โหลดมา (ดึงรายเมนูจริงจาก order_details + foods)
+$order_items_map = [];
 $order_addons_map = [];
 if (!empty($orders_active)) {
     $order_ids_list = array_values(array_unique(array_filter(array_map('intval', array_column($orders_active, 'order_id')))));
     if (!empty($order_ids_list)) {
+        $p_order_ids = implode(',', array_fill(0, count($order_ids_list), '?'));
         try {
-            $p_order_ids = implode(',', array_fill(0, count($order_ids_list), '?'));
+            $stmt_items = $conn->prepare("
+                SELECT od.id, od.order_id, od.food_id, od.quantity, od.price,
+                       f.food_name, f.image AS food_image
+                FROM order_details od
+                LEFT JOIN foods f ON od.food_id = f.food_id
+                WHERE od.order_id IN ($p_order_ids)
+                ORDER BY od.id ASC
+            ");
+            $stmt_items->execute($order_ids_list);
+            foreach ($stmt_items->fetchAll(PDO::FETCH_ASSOC) as $item_row) {
+                $oid = (int)$item_row['order_id'];
+                $order_items_map[$oid][] = $item_row;
+            }
+        } catch (Exception $e) {
+            error_log("admin_orders fetch items error: " . $e->getMessage());
+        }
+
+        try {
             $stmt_ad_orders = $conn->prepare("
                 SELECT order_id, food_id, addon_name, addon_price, qty 
                 FROM order_item_addons 
@@ -1216,6 +1231,409 @@ try {
             border: 2px solid #f59e0b !important;
             animation: pulseBorder 2.5s infinite ease-in-out;
         }
+
+        /* =====================================================================
+           REDESIGNED MERCHANT ORDER UI (Mobile-First Purple/White Theme)
+           ===================================================================== */
+        body {
+            background: #f5f3ff !important;
+            color: #1e293b;
+        }
+        .adm-d-main-wrapper {
+            background: #f5f3ff !important;
+        }
+        .adm-d-main-content {
+            padding: 14px 12px 96px !important;
+        }
+        @media (min-width: 768px) {
+            .adm-d-main-content {
+                padding: 24px 28px 48px !important;
+            }
+        }
+        /* Top Navbar */
+        .adm-d-navbar {
+            background: linear-gradient(135deg, #6d28d9 0%, #7c3aed 100%) !important;
+            border-radius: 0 0 22px 22px;
+            box-shadow: 0 6px 24px rgba(109, 40, 217, 0.22) !important;
+        }
+        @media (max-width: 767px) {
+            .adm-d-navbar {
+                height: auto !important;
+                min-height: 64px;
+                padding: 10px 14px !important;
+            }
+            .adm-d-nav-center {
+                display: none !important;
+            }
+            .adm-d-brand-text {
+                font-size: 1.18rem !important;
+            }
+            .adm-d-brand-sub {
+                display: block;
+                font-size: 0.75rem;
+                font-weight: 500;
+                color: rgba(255,255,255,0.85);
+                line-height: 1.1;
+            }
+            .adm-d-desktop-only-btn {
+                display: none !important;
+            }
+            .adm-d-user-info, .adm-d-drop-icon {
+                display: none !important;
+            }
+            .adm-d-profile-dropdown {
+                padding: 2px !important;
+                background: transparent !important;
+                border: none !important;
+            }
+        }
+
+        /* Filter Pill Bar */
+        .tf-filter-shell {
+            background: #ffffff;
+            border-radius: 999px;
+            padding: 6px;
+            box-shadow: 0 4px 16px rgba(109, 40, 217, 0.08);
+            border: 1px solid #ede9fe;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            margin-bottom: 12px;
+        }
+        .tf-filter-scroll {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            overflow-x: auto;
+            scrollbar-width: none;
+            -ms-overflow-style: none;
+            flex: 1;
+            min-width: 0;
+        }
+        .tf-filter-scroll::-webkit-scrollbar { display: none; }
+        .tf-filter-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 8px 14px;
+            border-radius: 999px;
+            font-size: 0.84rem;
+            font-weight: 700;
+            text-decoration: none;
+            white-space: nowrap;
+            color: #475569;
+            background: #f8fafc;
+            border: 1px solid transparent;
+            transition: all 0.2s ease;
+        }
+        .tf-filter-pill:hover {
+            background: #f3e8ff;
+            color: #6d28d9;
+        }
+        .tf-filter-pill.is-active {
+            background: linear-gradient(135deg, #7c3aed, #6d28d9);
+            color: #ffffff;
+            box-shadow: 0 4px 12px rgba(109, 40, 217, 0.28);
+        }
+        .tf-filter-pill .tf-pill-count {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            min-width: 20px;
+            height: 20px;
+            padding: 0 6px;
+            border-radius: 999px;
+            font-size: 0.72rem;
+            font-weight: 800;
+            background: #e2e8f0;
+            color: #334155;
+        }
+        .tf-filter-pill.is-active .tf-pill-count {
+            background: #ffffff;
+            color: #6d28d9;
+        }
+        .tf-search-toggle-btn {
+            width: 38px;
+            height: 38px;
+            border-radius: 50%;
+            border: 1px solid #ede9fe;
+            background: #f8fafc;
+            color: #475569;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+        .tf-search-toggle-btn.active,
+        .tf-search-toggle-btn:hover {
+            background: #ede9fe;
+            color: #6d28d9;
+        }
+        .tf-inline-search-wrap {
+            display: none;
+            margin-bottom: 12px;
+        }
+        .tf-inline-search-wrap.show {
+            display: block;
+        }
+        .tf-inline-search-box {
+            position: relative;
+        }
+        .tf-inline-search-box i {
+            position: absolute;
+            left: 14px;
+            top: 50%;
+            transform: translateY(-50%);
+            color: #7c3aed;
+        }
+        .tf-inline-search-input {
+            width: 100%;
+            border: 1.5px solid #ddd6fe;
+            border-radius: 999px;
+            padding: 9px 38px 9px 38px;
+            font-size: 0.88rem;
+            background: #ffffff;
+            outline: none;
+            box-shadow: 0 2px 10px rgba(109, 40, 217, 0.06);
+        }
+        .tf-inline-search-input:focus {
+            border-color: #7c3aed;
+            box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.15);
+        }
+
+        /* Order Card */
+        .order-row-card {
+            background: #ffffff !important;
+            border-radius: 20px !important;
+            padding: 14px 16px !important;
+            margin-bottom: 14px !important;
+            box-shadow: 0 4px 18px rgba(109, 40, 217, 0.08) !important;
+            border: 1px solid #ede9fe !important;
+            border-left-width: 6px !important;
+            transition: transform 0.18s ease, box-shadow 0.18s ease;
+        }
+        .order-row-card.status-pending,
+        .order-row-card.status-paid { border-left-color: #7c3aed !important; }
+        .order-row-card.status-cooking { border-left-color: #3b82f6 !important; }
+        .order-row-card.status-completed { border-left-color: #10b981 !important; opacity: 1 !important; }
+        .order-row-card.status-cancelled { border-left-color: #ef4444 !important; opacity: 0.88 !important; }
+
+        .tf-card-top {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            flex-wrap: wrap;
+            margin-bottom: 12px;
+        }
+        .tf-card-top-left {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            flex-wrap: wrap;
+        }
+        .tf-order-id-pill {
+            background: #ede9fe;
+            color: #6d28d9;
+            font-weight: 800;
+            font-size: 0.92rem;
+            padding: 4px 12px;
+            border-radius: 999px;
+        }
+        .tf-customer-pill {
+            background: #f1f5f9;
+            color: #334155;
+            font-weight: 600;
+            font-size: 0.82rem;
+            padding: 4px 11px;
+            border-radius: 999px;
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+        }
+        .tf-status-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            padding: 4px 12px;
+            border-radius: 999px;
+            font-size: 0.78rem;
+            font-weight: 700;
+            white-space: nowrap;
+        }
+        .tf-status-pill.is-pending { background: #fef3c7; color: #92400e; }
+        .tf-status-pill.is-cooking { background: #dbeafe; color: #1d4ed8; }
+        .tf-status-pill.is-completed { background: #dcfce7; color: #15803d; }
+        .tf-status-pill.is-cancelled { background: #fee2e2; color: #b91c1c; }
+
+        .tf-card-main {
+            display: flex;
+            align-items: flex-start;
+            gap: 12px;
+        }
+        .tf-order-thumb {
+            width: 76px;
+            height: 76px;
+            border-radius: 14px;
+            object-fit: cover;
+            flex-shrink: 0;
+            background: #f1f5f9;
+            border: 1px solid #ede9fe;
+        }
+        @media (min-width: 768px) {
+            .tf-order-thumb {
+                width: 88px;
+                height: 88px;
+            }
+        }
+        .tf-items-panel {
+            flex: 1;
+            min-width: 0;
+        }
+        .tf-items-heading {
+            font-size: 0.84rem;
+            font-weight: 700;
+            color: #334155;
+            margin-bottom: 5px;
+        }
+        .tf-item-line {
+            display: flex;
+            align-items: baseline;
+            justify-content: space-between;
+            gap: 10px;
+            font-size: 0.88rem;
+            line-height: 1.45;
+            color: #1e293b;
+            padding: 2px 0;
+        }
+        .tf-item-name {
+            font-weight: 500;
+            word-break: break-word;
+        }
+        .tf-item-qty {
+            color: #64748b;
+            font-weight: 600;
+            margin-left: 4px;
+        }
+        .tf-item-price {
+            font-weight: 700;
+            color: #334155;
+            white-space: nowrap;
+            font-variant-numeric: tabular-nums;
+        }
+        .tf-item-addons {
+            font-size: 0.76rem;
+            color: #7c3aed;
+            font-weight: 600;
+            padding-left: 14px;
+            margin-bottom: 2px;
+        }
+        .tf-total-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            border-top: 1px solid #f1f5f9;
+            margin-top: 7px;
+            padding-top: 7px;
+            font-weight: 800;
+            font-size: 0.96rem;
+            color: #6d28d9;
+        }
+
+        .tf-contact-row {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+            margin-top: 11px;
+        }
+        .tf-contact-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            padding: 6px 12px;
+            border-radius: 999px;
+            background: #f8fafc;
+            border: 1px solid #e2e8f0;
+            color: #334155;
+            font-size: 0.8rem;
+            font-weight: 600;
+            text-decoration: none;
+            cursor: pointer;
+            position: relative;
+            transition: all 0.15s ease;
+        }
+        .tf-contact-pill:hover {
+            background: #f3e8ff;
+            border-color: #ddd6fe;
+            color: #6d28d9;
+        }
+        .tf-contact-pill.is-phone { color: #2563eb; }
+        .tf-contact-pill.is-map { color: #059669; }
+        .tf-contact-pill.is-slip { color: #7c3aed; }
+
+        .tf-status-action-wrap {
+            margin-top: 12px;
+        }
+        .tf-status-dropdown-btn {
+            width: 100%;
+            min-height: 44px;
+            border: none;
+            border-radius: 999px;
+            background: linear-gradient(135deg, #7c3aed, #6d28d9);
+            color: #ffffff;
+            font-weight: 700;
+            font-size: 0.92rem;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            box-shadow: 0 4px 14px rgba(109, 40, 217, 0.28);
+            transition: opacity 0.18s ease, transform 0.15s ease;
+        }
+        .tf-status-dropdown-btn:hover,
+        .tf-status-dropdown-btn:focus {
+            color: #ffffff;
+            opacity: 0.95;
+        }
+        .tf-status-dropdown-menu {
+            width: 100%;
+            border-radius: 16px !important;
+            border: 1px solid #ede9fe !important;
+            box-shadow: 0 12px 30px rgba(15, 23, 42, 0.14) !important;
+            padding: 6px !important;
+        }
+        .tf-status-option {
+            border-radius: 11px !important;
+            padding: 10px 14px !important;
+            font-weight: 700 !important;
+            font-size: 0.9rem !important;
+            display: flex !important;
+            align-items: center !important;
+            justify-content: space-between !important;
+        }
+        .tf-status-option.is-active {
+            background: #f5f3ff !important;
+            color: #6d28d9 !important;
+        }
+
+        /* Mobile Bottom Bar matching mockup */
+        @media (max-width: 767px) {
+            .mobile-bottom-nav {
+                background: linear-gradient(135deg, #6d28d9 0%, #7c3aed 100%) !important;
+                border-radius: 20px 20px 0 0;
+                box-shadow: 0 -4px 20px rgba(109, 40, 217, 0.22) !important;
+                padding: 8px 6px calc(8px + env(safe-area-inset-bottom)) !important;
+            }
+            .mob-nav-item {
+                color: rgba(255,255,255,0.78) !important;
+            }
+            .mob-nav-item.active {
+                color: #fde047 !important;
+            }
+        }
     </style>
 </head>
 <body>
@@ -1226,13 +1644,16 @@ try {
             <div class="adm-d-nav-left">
                 <a href="admin_orders.php" class="adm-d-brand">
                     <span class="adm-d-brand-logo">🍳</span>
-                    <span class="adm-d-brand-text">TwoFood <span class="adm-d-brand-badge" style="background:#F59E0B;color:#1E1B4B;font-weight:800;border-radius:999px;padding:4px 12px;">ระบบออเดอร์ห้องครัว (แม่ค้า)</span></span>
+                    <div>
+                        <span class="adm-d-brand-text">TwoFood <span class="adm-d-brand-badge d-none d-md-inline" style="background:#F59E0B;color:#1E1B4B;font-weight:800;border-radius:999px;padding:4px 12px;">ระบบออเดอร์ห้องครัว (แม่ค้า)</span></span>
+                        <span class="adm-d-brand-sub d-md-none">ร้านค้าของคุณ</span>
+                    </div>
                 </a>
             </div>
             <div class="adm-d-nav-center">
                 <div class="adm-d-search-box">
                     <i class="bi bi-search search-icon"></i>
-                    <input type="text" placeholder="ค้นหาออเดอร์, ชื่อลูกค้า, หรือรายการอาหาร..." class="adm-d-search-input">
+                    <input type="text" id="desktopOrderSearch" placeholder="ค้นหาออเดอร์, ชื่อลูกค้า, หรือรายการอาหาร..." class="adm-d-search-input" oninput="syncOrderSearch(this.value)">
                 </div>
             </div>
             <div class="adm-d-nav-right">
@@ -1258,34 +1679,44 @@ try {
                     </div>
                 </div>
 
-                <!-- ปุ่มกล่องข้อความลูกค้า -->
-                <a href="admin_inbox.php" class="btn btn-outline-light rounded-pill px-3 py-2 position-relative fw-bold d-flex align-items-center gap-2" style="font-size:0.85rem; border-color: rgba(255,255,255,0.4); text-decoration:none;">
+                <!-- ปุ่มกล่องข้อความลูกค้า (Desktop) -->
+                <a href="admin_inbox.php" class="adm-d-desktop-only-btn btn btn-outline-light rounded-pill px-3 py-2 position-relative fw-bold d-flex align-items-center gap-2" style="font-size:0.85rem; border-color: rgba(255,255,255,0.4); text-decoration:none;">
                     <i class="bi bi-chat-dots-fill text-warning"></i>
                     <span>กล่องข้อความลูกค้า</span>
                     <span class="chat-unread-dot admin-inbox-badge position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger" id="admin-inbox-badge" style="display:none; font-size:0.65rem;">0</span>
                 </a>
 
-                <!-- ปุ่มไปดูหน้าร้าน (สำหรับลูกค้า) -->
-                <a href="index.php" target="_blank" class="btn btn-warning fw-bold rounded-pill px-3 py-2 d-flex align-items-center gap-2 shadow-sm" style="font-size: 0.85rem; color: #1e1b4b; text-decoration: none; transition: transform 0.2s ease;">
+                <!-- ปุ่มไปดูหน้าร้าน (Desktop) -->
+                <a href="index.php" target="_blank" class="adm-d-desktop-only-btn btn btn-warning fw-bold rounded-pill px-3 py-2 d-flex align-items-center gap-2 shadow-sm" style="font-size: 0.85rem; color: #1e1b4b; text-decoration: none; transition: transform 0.2s ease;">
                     <i class="bi bi-shop-window fs-6"></i>
                     <span>ไปดูหน้าร้าน</span>
                 </a>
 
                 <div class="dropdown">
                     <div class="adm-d-profile-dropdown dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false" style="cursor:pointer;">
-                        <div class="adm-d-avatar" style="background:#F59E0B;color:#1E1B4B;"><?= mb_substr($_SESSION['fullname'] ?? 'ม', 0, 1, 'UTF-8'); ?></div>
+                        <div class="adm-d-avatar" style="background:#FACC15;color:#1E1B4B;"><?= mb_substr($_SESSION['fullname'] ?? 'ม', 0, 1, 'UTF-8'); ?></div>
                         <div class="adm-d-user-info">
                             <span class="adm-d-user-name"><?= htmlspecialchars($_SESSION['fullname'] ?? 'แม่ค้า TwoFood'); ?></span>
                             <span class="adm-d-user-role"><?= ($_SESSION['role'] ?? '') === 'admin' ? 'แอดมิน / เจ้าของร้าน' : 'ห้องครัว / ร้านค้า' ?></span>
                         </div>
                         <i class="bi bi-chevron-down adm-d-drop-icon ms-1"></i>
                     </div>
-                    <ul class="dropdown-menu dropdown-menu-end shadow-lg border-0 rounded-4 mt-2 p-2" style="min-width: 200px;">
+                    <ul class="dropdown-menu dropdown-menu-end shadow-lg border-0 rounded-4 mt-2 p-2" style="min-width: 210px;">
                         <li class="px-3 py-2 border-bottom mb-1">
                             <div class="small text-muted">เข้าสู่ระบบในชื่อ</div>
                             <div class="fw-bold text-dark"><?= htmlspecialchars($_SESSION['username'] ?? $_SESSION['fullname'] ?? 'admina') ?></div>
                         </li>
-
+                        <li>
+                            <a class="dropdown-item rounded-3 py-2 fw-semibold" href="index.php" target="_blank">
+                                <i class="bi bi-shop-window me-2 text-primary"></i> ไปดูหน้าร้าน
+                            </a>
+                        </li>
+                        <li>
+                            <a class="dropdown-item rounded-3 py-2 fw-semibold" href="admin_inbox.php">
+                                <i class="bi bi-chat-dots-fill me-2 text-warning"></i> กล่องข้อความลูกค้า
+                            </a>
+                        </li>
+                        <li><hr class="dropdown-divider my-1"></li>
                         <li>
                             <a class="dropdown-item rounded-3 py-2 fw-semibold text-danger" href="logout.php">
                                 <i class="bi bi-box-arrow-right me-2"></i> ออกจากระบบ
@@ -1299,48 +1730,23 @@ try {
 
     <!-- ===== MOBILE BOTTOM NAVIGATION BAR ===== -->
     <nav class="mobile-bottom-nav" id="mobileBottomNav">
-        <!-- ออเดอร์ปัจจุบัน -->
-        <a href="admin_orders.php?tab=active" class="mob-nav-item <?= $current_tab === 'active' ? 'active' : '' ?>">
+        <a href="admin_orders.php?tab=active" class="mob-nav-item <?= in_array($current_tab, ['active', 'pending', 'cooking'], true) ? 'active' : '' ?>">
             <div class="mob-nav-icon-wrap">
-                <i class="bi bi-receipt"></i>
+                <i class="bi bi-receipt-cutoff"></i>
                 <?php if ($count_active > 0): ?>
                 <span class="mob-nav-badge"><?= $count_active ?></span>
                 <?php endif; ?>
             </div>
-            <span>ค้างอยู่</span>
+            <span>คำสั่งซื้อ</span>
         </a>
 
-        <!-- รอดำเนินการ -->
-        <a href="admin_orders.php?tab=pending" class="mob-nav-item <?= $current_tab === 'pending' ? 'active' : '' ?>">
+        <a href="<?= ($_SESSION['role'] ?? '') === 'admin' ? 'admin_finance.php' : 'admin_orders_done.php' ?>" class="mob-nav-item">
             <div class="mob-nav-icon-wrap">
-                <i class="bi bi-hourglass-split"></i>
-                <?php if ($count_pending > 0): ?>
-                <span class="mob-nav-badge"><?= $count_pending ?></span>
-                <?php endif; ?>
+                <i class="bi bi-bar-chart-line-fill"></i>
             </div>
-            <span>รอ</span>
+            <span>ยอดขาย</span>
         </a>
 
-        <!-- กำลังทำ -->
-        <a href="admin_orders.php?tab=cooking" class="mob-nav-item <?= $current_tab === 'cooking' ? 'active' : '' ?>">
-            <div class="mob-nav-icon-wrap">
-                <i class="bi bi-fire"></i>
-                <?php if ($count_cooking > 0): ?>
-                <span class="mob-nav-badge"><?= $count_cooking ?></span>
-                <?php endif; ?>
-            </div>
-            <span>ทำอยู่</span>
-        </a>
-
-        <!-- เสร็จแล้ว -->
-        <a href="admin_orders.php?tab=completed" class="mob-nav-item <?= $current_tab === 'completed' ? 'active' : '' ?>">
-            <div class="mob-nav-icon-wrap">
-                <i class="bi bi-check-circle"></i>
-            </div>
-            <span>เสร็จ</span>
-        </a>
-
-        <!-- กล่องข้อความลูกค้า -->
         <a href="admin_inbox.php" class="mob-nav-item position-relative">
             <div class="mob-nav-icon-wrap">
                 <i class="bi bi-chat-dots-fill"></i>
@@ -1349,8 +1755,7 @@ try {
             <span>แชทลูกค้า</span>
         </a>
 
-        <!-- ไปดูหน้าร้าน -->
-        <a href="index.php" target="_blank" class="mob-nav-item mob-nav-store-btn">
+        <a href="index.php" target="_blank" class="mob-nav-item">
             <div class="mob-nav-icon-wrap">
                 <i class="bi bi-shop-window"></i>
             </div>
@@ -1387,235 +1792,335 @@ try {
     <!-- ===== MAIN CONTENT CONTAINER ===== -->
     <div class="container my-4" style="max-width: 1000px;">
 
-        <!-- Status Filter Tabs (แถบเลือกดูออเดอร์ตามสถานะ) -->
+        <!-- Status Filter Tabs (แถบเลือกดูออเดอร์ตามสถานะ + ปุ่มค้นหา) -->
         <div id="ordersTabsBar">
-        <div class="card border-0 rounded-4 shadow-sm mb-4 p-2" style="background:#ffffff; border:1.5px solid #ede9fe !important;">
-            <div class="d-flex align-items-center gap-2 flex-wrap">
-                <a href="admin_orders.php?tab=active&sort=<?= $current_sort ?>" class="btn btn-sm rounded-pill fw-bold px-3 py-2 <?= $current_tab === 'active' ? 'btn-primary' : 'btn-light text-secondary' ?>" style="<?= $current_tab === 'active' ? 'background:linear-gradient(135deg, #7c3aed, #6d28d9); border:none;' : '' ?>">
-                    <i class="bi bi-clock-history me-1"></i> กำลังดำเนินการ (ค้างอยู่)
-                    <span class="badge rounded-pill ms-1 <?= $current_tab === 'active' ? 'bg-white text-dark' : 'bg-secondary text-white' ?>"><?= $count_active ?></span>
-                </a>
-                <a href="admin_orders.php?tab=pending&sort=<?= $current_sort ?>" class="btn btn-sm rounded-pill fw-bold px-3 py-2 <?= $current_tab === 'pending' ? 'btn-warning text-dark' : 'btn-light text-secondary' ?>" style="<?= $current_tab === 'pending' ? 'background:#f59e0b; border:none; color:#1e1b4b !important;' : '' ?>">
-                    <span>⏳ รอดำเนินการ</span>
-                    <span class="badge rounded-pill ms-1 <?= $current_tab === 'pending' ? 'bg-dark text-white' : 'bg-secondary text-white' ?>"><?= $count_pending ?></span>
-                </a>
-                <a href="admin_orders.php?tab=cooking&sort=<?= $current_sort ?>" class="btn btn-sm rounded-pill fw-bold px-3 py-2 <?= $current_tab === 'cooking' ? 'btn-info text-white' : 'btn-light text-secondary' ?>" style="<?= $current_tab === 'cooking' ? 'background:#3b82f6; border:none;' : '' ?>">
-                    <span>🍳 กำลังทำ</span>
-                    <span class="badge rounded-pill ms-1 <?= $current_tab === 'cooking' ? 'bg-white text-dark' : 'bg-secondary text-white' ?>"><?= $count_cooking ?></span>
-                </a>
-                <a href="admin_orders.php?tab=completed&sort=<?= $current_sort ?>" class="btn btn-sm rounded-pill fw-bold px-3 py-2 <?= $current_tab === 'completed' ? 'btn-success text-white' : 'btn-light text-secondary' ?>" style="<?= $current_tab === 'completed' ? 'background:#10b981; border:none;' : '' ?>">
-                    <span>✅ เสร็จแล้ว</span>
-                    <span class="badge rounded-pill ms-1 <?= $current_tab === 'completed' ? 'bg-white text-dark' : 'bg-secondary text-white' ?>"><?= $count_completed ?></span>
-                </a>
-                <a href="admin_orders.php?tab=cancelled&sort=<?= $current_sort ?>" class="btn btn-sm rounded-pill fw-bold px-3 py-2 <?= $current_tab === 'cancelled' ? 'btn-danger text-white' : 'btn-light text-secondary' ?>" style="<?= $current_tab === 'cancelled' ? 'background:#ef4444; border:none;' : '' ?>">
-                    <span>❌ ยกเลิก</span>
-                    <span class="badge rounded-pill ms-1 <?= $current_tab === 'cancelled' ? 'bg-white text-dark' : 'bg-secondary text-white' ?>"><?= $count_cancelled ?></span>
-                </a>
-                <a href="admin_orders.php?tab=all&sort=<?= $current_sort ?>" class="btn btn-sm rounded-pill fw-bold px-3 py-2 ms-auto <?= $current_tab === 'all' ? 'btn-dark' : 'btn-light text-secondary' ?>">
-                    <i class="bi bi-grid-fill me-1"></i> ทั้งหมด
-                    <span class="badge rounded-pill ms-1 <?= $current_tab === 'all' ? 'bg-white text-dark' : 'bg-secondary text-white' ?>"><?= $count_all ?></span>
-                </a>
+            <div class="tf-filter-shell">
+                <div class="tf-filter-scroll">
+                    <a href="admin_orders.php?tab=active&sort=<?= $current_sort ?>" class="tf-filter-pill <?= $current_tab === 'active' ? 'is-active' : '' ?>">
+                        <i class="bi bi-clock-fill"></i>
+                        <span>กำลังดำเนินการ</span>
+                        <span class="tf-pill-count"><?= $count_active ?></span>
+                    </a>
+                    <a href="admin_orders.php?tab=pending&sort=<?= $current_sort ?>" class="tf-filter-pill <?= $current_tab === 'pending' ? 'is-active' : '' ?>">
+                        <span>⏳ รอดำเนินการ</span>
+                        <span class="tf-pill-count"><?= $count_pending ?></span>
+                    </a>
+                    <a href="admin_orders.php?tab=cooking&sort=<?= $current_sort ?>" class="tf-filter-pill <?= $current_tab === 'cooking' ? 'is-active' : '' ?>">
+                        <span>🍳 กำลังทำ</span>
+                        <span class="tf-pill-count"><?= $count_cooking ?></span>
+                    </a>
+                    <a href="admin_orders.php?tab=completed&sort=<?= $current_sort ?>" class="tf-filter-pill <?= $current_tab === 'completed' ? 'is-active' : '' ?>">
+                        <span>✅ เสร็จแล้ว</span>
+                        <span class="tf-pill-count"><?= $count_completed ?></span>
+                    </a>
+                    <a href="admin_orders.php?tab=cancelled&sort=<?= $current_sort ?>" class="tf-filter-pill <?= $current_tab === 'cancelled' ? 'is-active' : '' ?>">
+                        <span>❌ ยกเลิก</span>
+                        <span class="tf-pill-count"><?= $count_cancelled ?></span>
+                    </a>
+                    <a href="admin_orders.php?tab=all&sort=<?= $current_sort ?>" class="tf-filter-pill <?= $current_tab === 'all' ? 'is-active' : '' ?>">
+                        <span>ทั้งหมด</span>
+                        <span class="tf-pill-count"><?= $count_all ?></span>
+                    </a>
+                </div>
+                <button type="button" class="tf-search-toggle-btn" id="tfSearchToggleBtn" onclick="toggleInlineOrderSearch()" title="ค้นหาออเดอร์">
+                    <i class="bi bi-search"></i>
+                </button>
             </div>
-        </div>
         </div>
 
-        <!-- Sort Toggle & Delivery Type Filter -->
-        <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3 adm-sort-filter-bar">
-            <div class="d-flex align-items-center gap-2 flex-wrap">
-                <span class="text-muted small fw-semibold me-1 d-none d-md-inline"><i class="bi bi-sort-down me-1"></i>เรียงตาม:</span>
-                <a href="admin_orders.php?tab=<?= $current_tab ?>&sort=pickup" 
-                   class="btn btn-sm rounded-pill fw-bold px-3 py-1 <?= $current_sort === 'pickup' ? 'text-white shadow-sm' : 'btn-outline-secondary' ?>"
-                   style="<?= $current_sort === 'pickup' ? 'background:linear-gradient(135deg,#7c3aed,#6d28d9);border:none;' : '' ?>">
-                    <i class="bi bi-clock-fill me-1"></i> เวลารับ (น้อย→มาก)
-                </a>
-                <a href="admin_orders.php?tab=<?= $current_tab ?>&sort=order" 
-                   class="btn btn-sm rounded-pill fw-bold px-3 py-1 <?= $current_sort === 'order' ? 'text-white shadow-sm' : 'btn-outline-secondary' ?>"
-                   style="<?= $current_sort === 'order' ? 'background:linear-gradient(135deg,#7c3aed,#6d28d9);border:none;' : '' ?>">
-                    <i class="bi bi-receipt me-1"></i> ลำดับที่สั่ง
-                </a>
+        <!-- Inline Search Bar (เปิดเมื่อกดปุ่มค้นหา) -->
+        <div class="tf-inline-search-wrap" id="tfInlineSearchWrap">
+            <div class="tf-inline-search-box">
+                <i class="bi bi-search"></i>
+                <input type="text" id="mobileOrderSearch" class="tf-inline-search-input adm-d-search-input" placeholder="ค้นหาเลขออเดอร์, ชื่อลูกค้า, เบอร์โทร หรือชื่ออาหาร..." oninput="syncOrderSearch(this.value)">
             </div>
-            <div class="d-flex align-items-center gap-1.5 flex-wrap" id="deliveryTypeFilterGroup">
-                <button type="button" class="btn btn-sm rounded-pill fw-bold px-3 py-1 btn-dark" data-del-filter="all" onclick="setDeliveryFilter('all')">
-                    ทั้งหมด
+        </div>
+
+        <!-- Sort & Delivery Type Dropdowns -->
+        <?php
+        $sort_labels = [
+            'order'  => '🕒 เวลาสั่ง (เก่า→ใหม่)',
+            'pickup' => '⏰ เวลารับ',
+            'newest' => '🔽 ใหม่สุด',
+        ];
+        $active_sort_label = $sort_labels[$current_sort] ?? $sort_labels['order'];
+        ?>
+        <div class="d-flex align-items-center justify-content-between gap-2 mb-3 adm-sort-filter-bar">
+            <div class="dropdown flex-fill">
+                <button class="btn btn-sm w-100 rounded-pill fw-bold px-3 py-2 text-white shadow-sm dropdown-toggle d-flex align-items-center justify-content-between"
+                        type="button" data-bs-toggle="dropdown" aria-expanded="false"
+                        style="background:linear-gradient(135deg,#7c3aed,#6d28d9);border:none;font-size:0.82rem;">
+                    <span class="text-truncate"><?= $active_sort_label ?></span>
                 </button>
-                <button type="button" class="btn btn-sm rounded-pill fw-bold px-3 py-1 btn-outline-secondary" data-del-filter="delivery" onclick="setDeliveryFilter('delivery')">
-                    🛵 เฉพาะออเดอร์ส่ง
+                <ul class="dropdown-menu shadow border-0 rounded-4 p-1 w-100">
+                    <li>
+                        <a class="dropdown-item rounded-3 py-2 fw-semibold d-flex align-items-center justify-content-between <?= $current_sort === 'order' ? 'active' : '' ?>"
+                           href="admin_orders.php?tab=<?= $current_tab ?>&sort=order"
+                           style="<?= $current_sort === 'order' ? 'background:#f5f3ff;color:#6d28d9;' : '' ?>">
+                            <span>🕒 เวลาสั่ง (เก่า→ใหม่)</span>
+                            <?php if ($current_sort === 'order'): ?><i class="bi bi-check-lg"></i><?php endif; ?>
+                        </a>
+                    </li>
+                    <li>
+                        <a class="dropdown-item rounded-3 py-2 fw-semibold d-flex align-items-center justify-content-between <?= $current_sort === 'pickup' ? 'active' : '' ?>"
+                           href="admin_orders.php?tab=<?= $current_tab ?>&sort=pickup"
+                           style="<?= $current_sort === 'pickup' ? 'background:#f5f3ff;color:#6d28d9;' : '' ?>">
+                            <span>⏰ เวลารับ</span>
+                            <?php if ($current_sort === 'pickup'): ?><i class="bi bi-check-lg"></i><?php endif; ?>
+                        </a>
+                    </li>
+                    <li>
+                        <a class="dropdown-item rounded-3 py-2 fw-semibold d-flex align-items-center justify-content-between <?= $current_sort === 'newest' ? 'active' : '' ?>"
+                           href="admin_orders.php?tab=<?= $current_tab ?>&sort=newest"
+                           style="<?= $current_sort === 'newest' ? 'background:#f5f3ff;color:#6d28d9;' : '' ?>">
+                            <span>🔽 ใหม่สุด</span>
+                            <?php if ($current_sort === 'newest'): ?><i class="bi bi-check-lg"></i><?php endif; ?>
+                        </a>
+                    </li>
+                </ul>
+            </div>
+
+            <div class="dropdown flex-fill" id="deliveryTypeFilterGroup">
+                <button class="btn btn-sm w-100 rounded-pill fw-bold px-3 py-2 bg-white text-dark border shadow-sm dropdown-toggle d-flex align-items-center justify-content-between"
+                        type="button" id="deliveryFilterDropdownBtn" data-bs-toggle="dropdown" aria-expanded="false"
+                        style="border-color:#ddd6fe !important;font-size:0.82rem;">
+                    <span id="deliveryFilterBtnLabel" class="text-truncate">📦 ทั้งหมด</span>
                 </button>
-                <button type="button" class="btn btn-sm rounded-pill fw-bold px-3 py-1 btn-outline-secondary" data-del-filter="pickup" onclick="setDeliveryFilter('pickup')">
-                    🏪 เฉพาะรับเอง
-                </button>
+                <ul class="dropdown-menu dropdown-menu-end shadow border-0 rounded-4 p-1 w-100">
+                    <li>
+                        <button type="button" class="dropdown-item rounded-3 py-2 fw-semibold d-flex align-items-center justify-content-between" data-del-filter="all" onclick="setDeliveryFilter('all')">
+                            <span>📦 ทั้งหมด</span>
+                            <i class="bi bi-check-lg del-check-icon" style="display:none;"></i>
+                        </button>
+                    </li>
+                    <li>
+                        <button type="button" class="dropdown-item rounded-3 py-2 fw-semibold d-flex align-items-center justify-content-between" data-del-filter="delivery" onclick="setDeliveryFilter('delivery')">
+                            <span>🛵 เฉพาะส่ง</span>
+                            <i class="bi bi-check-lg del-check-icon" style="display:none;"></i>
+                        </button>
+                    </li>
+                    <li>
+                        <button type="button" class="dropdown-item rounded-3 py-2 fw-semibold d-flex align-items-center justify-content-between" data-del-filter="pickup" onclick="setDeliveryFilter('pickup')">
+                            <span>🏪 เฉพาะรับเอง</span>
+                            <i class="bi bi-check-lg del-check-icon" style="display:none;"></i>
+                        </button>
+                    </li>
+                </ul>
             </div>
         </div>
 
         <!-- Helper Function to Render an Order Row (เรียงลงมา) -->
         <?php
         function renderOrderRow($row, $current_filter, $custom_date) {
-            global $order_addons_map;
-            $order_id   = $row['order_id'];
-            $status     = $row['status'];
+            global $order_items_map, $order_addons_map;
+            $order_id   = (int)$row['order_id'];
+            $raw_status = strtolower(trim((string)($row['status'] ?? 'pending')));
+            if (in_array($raw_status, ['', 'paid', 'รอดำเนินการ'], true)) {
+                $status = 'pending';
+            } elseif (in_array($raw_status, ['cooking', 'กำลังทำ'], true)) {
+                $status = 'cooking';
+            } elseif (in_array($raw_status, ['completed', 'finished', 'done', 'เสร็จแล้ว'], true)) {
+                $status = 'completed';
+            } elseif (in_array($raw_status, ['cancelled', 'ยกเลิก'], true)) {
+                $status = 'cancelled';
+            } else {
+                $status = $raw_status;
+            }
+
             $cust_name  = htmlspecialchars($row['display_name']);
             $pickup     = !empty($row['pickup_time']) ? date('H:i', strtotime($row['pickup_time'])) : '';
             $created    = !empty($row['created_at']) ? date('H:i', strtotime($row['created_at'])) : '';
-            $total_price= number_format($row['total_price'] ?? $row['total_amount'], 2);
             $slip_img   = $row['slip_image'] ?? '';
+            $del_type   = (($row['delivery_type'] ?? 'pickup') === 'delivery') ? 'delivery' : 'pickup';
+            $phone      = trim((string)($row['delivery_phone'] ?? ''));
+            if ($phone === '') {
+                $phone = trim((string)($row['user_phone'] ?? ''));
+            }
 
-            // อาหารรวมกันในบรรทัดเดียวกัน
-            $foods    = explode(', ', $row['food_items'] ?? '');
-            $qtys     = explode(', ', $row['quantities'] ?? '');
-            $food_ids = explode(', ', $row['food_ids'] ?? '');
-            $del_type = (($row['delivery_type'] ?? 'pickup') === 'delivery') ? 'delivery' : 'pickup';
-            $card_sig = md5($status . '|' . $del_type . '|' . $total_price . '|' . $pickup . '|' . ($row['delivery_note'] ?? '') . '|' . ($row['delivery_phone'] ?? ''));
+            $items = $order_items_map[$order_id] ?? [];
+            $items_count = count($items);
+            $computed_items_sum = 0.0;
+            foreach ($items as $it) {
+                $computed_items_sum += ((float)($it['price'] ?? 0)) * ((int)($it['quantity'] ?? 1));
+            }
+            $raw_total = $row['total_amount'] ?? $row['order_total_price'] ?? $row['total_price'] ?? $computed_items_sum;
+            $total_price = number_format((float)$raw_total, 2);
+
+            $thumb_url = FOOD_IMAGE_PLACEHOLDER;
+            if (!empty($items[0]['food_image'])) {
+                $thumb_url = get_food_image_url($items[0]['food_image']);
+            }
+
+            $del_lat = !empty($row['delivery_lat']) ? (float)$row['delivery_lat'] : null;
+            $del_lng = !empty($row['delivery_lng']) ? (float)$row['delivery_lng'] : null;
+            $del_fee = (float)($row['delivery_fee'] ?? 0);
+            $del_note_raw = trim((string)($row['delivery_note'] ?? ''));
+            $del_village  = '';
+            $del_address  = $del_note_raw;
+            if (preg_match('/^\[([^\]]+)\]\s*(.*)$/su', $del_note_raw, $vm)) {
+                $del_village = trim($vm[1]);
+                $del_address = trim($vm[2]);
+            }
+
+            $food_search_names = implode(' ', array_map(fn($it) => (string)($it['food_name'] ?? ''), $items));
+            $search_haystack = mb_strtolower(
+                '#' . $order_id . ' ' . $order_id . ' ' . ($row['display_name'] ?? '') . ' ' . $phone . ' ' . $food_search_names,
+                'UTF-8'
+            );
+            $card_sig = md5($status . '|' . $del_type . '|' . $total_price . '|' . $pickup . '|' . $del_note_raw . '|' . $phone . '|' . $items_count);
+
+            $status_badge_map = [
+                'pending'   => ['class' => 'is-pending',   'icon' => 'bi-clock-fill',       'label' => $created ? 'เวลาสั่ง ' . $created . ' น.' : 'รอดำเนินการ'],
+                'cooking'   => ['class' => 'is-cooking',   'icon' => 'bi-fire',             'label' => 'กำลังทำ'],
+                'completed' => ['class' => 'is-completed', 'icon' => 'bi-check-circle-fill','label' => 'เสร็จแล้ว'],
+                'cancelled' => ['class' => 'is-cancelled', 'icon' => 'bi-x-circle-fill',    'label' => 'ยกเลิก'],
+            ];
+            $badge_info = $status_badge_map[$status] ?? $status_badge_map['pending'];
             ?>
-            <div class="order-row-card status-<?= htmlspecialchars($status) ?>" id="order-card-<?= (int)$order_id ?>" data-order-id="<?= (int)$order_id ?>" data-status="<?= htmlspecialchars($status) ?>" data-delivery-type="<?= $del_type ?>" data-sig="<?= $card_sig ?>">
-                <!-- Header Strip -->
-                <div class="order-header-strip">
-                    <div class="d-flex align-items-center gap-2 flex-wrap">
-                        <span class="order-id-badge">#<?= (int)$order_id ?></span>
-                        <span class="customer-pill"><i class="bi bi-person-fill text-muted me-1"></i><?= $cust_name ?></span>
+            <div class="order-row-card status-<?= htmlspecialchars($status) ?>" id="order-card-<?= $order_id ?>" data-order-id="<?= $order_id ?>" data-status="<?= htmlspecialchars($status) ?>" data-delivery-type="<?= $del_type ?>" data-search="<?= htmlspecialchars($search_haystack) ?>" data-sig="<?= $card_sig ?>">
+                <!-- ส่วนที่ 1: ข้อมูลออเดอร์ -->
+                <div class="tf-card-top">
+                    <div class="tf-card-top-left">
+                        <span class="tf-order-id-pill">#<?= $order_id ?></span>
+                        <span class="tf-customer-pill"><i class="bi bi-person-fill"></i> คุณ <?= $cust_name ?></span>
                         <?php if ($del_type === 'delivery'): ?>
-                        <span class="badge rounded-pill text-white fw-bold px-3 py-1.5 shadow-sm" style="background:linear-gradient(135deg, #7c3aed, #ec4899); font-size:0.86rem;">
-                            🛵 ส่ง
-                        </span>
+                            <span class="badge rounded-pill text-white fw-bold px-2 py-1" style="background:linear-gradient(135deg,#7c3aed,#ec4899);font-size:0.72rem;">🛵 ส่ง</span>
                         <?php else: ?>
-                        <span class="badge rounded-pill bg-light text-secondary border fw-bold px-2.5 py-1" style="font-size:0.78rem;">
-                            <i class="bi bi-shop me-1"></i>รับเอง
-                        </span>
-                        <?php endif; ?>
-                        <?php if ($pickup): ?>
-                        <span class="time-badge pickup">
-                            <i class="bi bi-clock-fill me-1"></i><?= ($row['delivery_type'] ?? 'pickup') === 'delivery' ? 'เวลาส่ง' : 'เวลารับ' ?> <?= $pickup ?> น.
-                        </span>
-                        <?php endif; ?>
-                        <?php if ($created): ?>
-                        <span class="time-badge d-none d-md-inline-flex">
-                            <i class="bi bi-calendar3 me-1"></i>สั่งเมื่อ <?= $created ?> น.
-                        </span>
+                            <span class="badge rounded-pill bg-light text-secondary border fw-semibold px-2 py-1" style="font-size:0.72rem;">🏪 รับเอง</span>
                         <?php endif; ?>
                     </div>
-
-                    <!-- Slip, Chat & Total Price -->
-                    <div class="d-flex align-items-center gap-3">
-                        <button type="button" class="btn-order-chat" onclick="openChat(<?= (int)$order_id ?>, 'ออเดอร์ #<?= (int)$order_id ?> - <?= addslashes($cust_name) ?>')">
-                            <i class="bi bi-chat-dots-fill"></i> แชทกับลูกค้า
-                            <span class="chat-unread-dot" data-order-id="<?= (int)$order_id ?>" style="display:none;"></span>
-                        </button>
-                        <div class="fw-bold fs-5 text-danger font-monospace"><?= $total_price ?> ฿</div>
-                        <?php if (!empty($slip_img)): ?>
-                        <button type="button" class="slip-preview-btn" onclick="showSlip('view_slip.php?order_id=<?= (int)$order_id; ?>', '<?= (int)$order_id; ?>', '<?= addslashes($cust_name) ?>')">
-                            <img src="view_slip.php?order_id=<?= (int)$order_id; ?>" class="slip-preview-img" title="คลิกเพื่อดูสลิป">
-                        </button>
-                        <?php else: ?>
-                        <span class="badge bg-secondary-subtle text-secondary border small">ไม่มีสลิป</span>
+                    <div class="d-flex align-items-center gap-1 flex-wrap">
+                        <?php if ($pickup): ?>
+                            <span class="tf-status-pill" style="background:#f5f3ff;color:#6d28d9;"><i class="bi bi-alarm"></i> รับ <?= $pickup ?> น.</span>
                         <?php endif; ?>
+                        <span class="tf-status-pill <?= $badge_info['class'] ?>">
+                            <i class="bi <?= $badge_info['icon'] ?>"></i> <?= htmlspecialchars($badge_info['label']) ?>
+                        </span>
                     </div>
                 </div>
 
-                <!-- Body Content -->
-                <div class="order-body-content d-flex flex-column flex-md-row justify-content-between align-items-md-start gap-3">
-                    <!-- Food items list + Delivery Box (Left) -->
-                    <div class="flex-grow-1 w-100">
-                        <div class="food-items-summary">
-                            <?php foreach ($foods as $i => $fname): 
-                                $q = $qtys[$i] ?? 1; 
-                                $fid = (int)($food_ids[$i] ?? 0);
+                <!-- ส่วนที่ 2: รูปเมนู + รายการอาหารที่ลูกค้าสั่ง -->
+                <div class="tf-card-main">
+                    <img src="<?= htmlspecialchars($thumb_url) ?>" class="tf-order-thumb" alt="เมนู" onerror="this.onerror=null;this.src='<?= htmlspecialchars(FOOD_IMAGE_PLACEHOLDER) ?>';">
+                    <div class="tf-items-panel">
+                        <div class="tf-items-heading">รายการที่สั่ง (<?= $items_count ?> รายการ)</div>
+                        <?php if (!empty($items)): ?>
+                            <?php foreach ($items as $idx => $it):
+                                $qty = max(1, (int)($it['quantity'] ?? 1));
+                                $unit_price = (float)($it['price'] ?? 0);
+                                $line_total = $unit_price * $qty;
+                                $fid = (int)($it['food_id'] ?? 0);
                                 $item_addons = $order_addons_map[$order_id][$fid] ?? [];
                             ?>
-                                <span class="food-tag">
-                                    <span><?= htmlspecialchars($fname) ?></span>
-                                    <span class="qty">x<?= $q ?></span>
-                                    <?php if (!empty($item_addons)): ?>
-                                        <span class="text-warning-emphasis fw-bold small ms-1" style="font-size:0.8rem;">
-                                            + <?= htmlspecialchars(implode(', ', $item_addons)) ?>
-                                        </span>
-                                    <?php endif; ?>
-                                </span>
+                                <div class="tf-item-line">
+                                    <div class="tf-item-name">
+                                        <?= ($idx + 1) ?>. <?= htmlspecialchars($it['food_name'] ?? 'เมนูอาหาร') ?>
+                                        <span class="tf-item-qty">×<?= $qty ?></span>
+                                    </div>
+                                    <div class="tf-item-price"><?= number_format($line_total, 2) ?> ฿</div>
+                                </div>
+                                <?php if (!empty($item_addons)): ?>
+                                    <div class="tf-item-addons">+ <?= htmlspecialchars(implode(', ', $item_addons)) ?></div>
+                                <?php endif; ?>
                             <?php endforeach; ?>
-                        </div>
+                        <?php else: ?>
+                            <div class="text-muted small">ไม่พบรายละเอียดรายการอาหาร</div>
+                        <?php endif; ?>
 
-                        <?php if ($del_type === 'delivery'): 
-                            $del_lat = !empty($row['delivery_lat']) ? (float)$row['delivery_lat'] : null;
-                            $del_lng = !empty($row['delivery_lng']) ? (float)$row['delivery_lng'] : null;
-                            $del_fee = (float)($row['delivery_fee'] ?? 0);
-                            $del_note_raw = trim((string)($row['delivery_note'] ?? ''));
-                            $del_village  = '';
-                            $del_address  = $del_note_raw;
-                            if (preg_match('/^\[([^\]]+)\]\s*(.*)$/su', $del_note_raw, $vm)) {
-                                $del_village = trim($vm[1]);
-                                $del_address = trim($vm[2]);
-                            }
-                        ?>
-                        <div class="delivery-order-card mt-3 p-3 rounded-4" style="background:#faf5ff; border:1.5px solid #e9d5ff;">
-                            <?php if ($del_village !== ''): ?>
-                                <div class="fw-bold mb-1" style="font-size:1.05rem; color:#4c1d95;">
-                                    <i class="bi bi-houses-fill text-purple me-1"></i><?= htmlspecialchars($del_village) ?>
-                                </div>
-                            <?php endif; ?>
-
-                            <?php if ($del_address !== ''): ?>
-                                <div class="text-dark mb-2" style="font-size:0.9rem; line-height:1.45;">
-                                    <strong class="text-muted">ที่อยู่/จุดสังเกต:</strong> <?= htmlspecialchars($del_address) ?>
-                                </div>
-                            <?php endif; ?>
-
-                            <div class="d-flex align-items-center gap-3 flex-wrap mb-2.5" style="font-size:0.9rem;">
-                                <?php if (!empty($row['delivery_phone'])): ?>
-                                    <a href="tel:<?= htmlspecialchars($row['delivery_phone']) ?>" class="fw-bold text-primary text-decoration-none d-inline-flex align-items-center gap-1">
-                                        <i class="bi bi-telephone-fill"></i> <?= htmlspecialchars($row['delivery_phone']) ?>
-                                    </a>
+                        <?php if ($del_village !== '' || $del_address !== '' || $del_fee > 0): ?>
+                            <div class="mt-2 p-2 rounded-3" style="background:#faf5ff;border:1px solid #ede9fe;font-size:0.78rem;">
+                                <?php if ($del_village !== ''): ?>
+                                    <div class="fw-bold" style="color:#5b21b6;"><i class="bi bi-houses-fill me-1"></i><?= htmlspecialchars($del_village) ?></div>
+                                <?php endif; ?>
+                                <?php if ($del_address !== ''): ?>
+                                    <div class="text-dark"><span class="text-muted fw-semibold">หมายเหตุ/ที่อยู่:</span> <?= htmlspecialchars($del_address) ?></div>
                                 <?php endif; ?>
                                 <?php if ($del_fee > 0): ?>
-                                    <span class="badge bg-warning-subtle text-dark border border-warning-subtle px-2.5 py-1">ค่าส่ง <?= number_format($del_fee, 2) ?> ฿</span>
-                                <?php else: ?>
-                                    <span class="badge bg-success-subtle text-success border border-success-subtle px-2.5 py-1"><i class="bi bi-gift-fill me-1"></i>ส่งฟรีในหมู่บ้าน</span>
+                                    <div class="text-muted">ค่าจัดส่ง: <?= number_format($del_fee, 2) ?> ฿</div>
                                 <?php endif; ?>
                             </div>
-
-                            <?php if ($del_lat !== null && $del_lng !== null): ?>
-                                <div class="d-flex align-items-center gap-2 flex-wrap pt-2 border-top" style="border-color:#ede9fe !important;">
-                                    <button type="button"
-                                            class="btn btn-outline-primary rounded-pill px-3 py-2 fw-bold flex-fill flex-sm-grow-0"
-                                            style="font-size:0.85rem; min-height:42px;"
-                                            data-cust="<?= htmlspecialchars($row['display_name']) ?>"
-                                            onclick="toggleOrderMiniMap(<?= (int)$order_id ?>, <?= $del_lat ?>, <?= $del_lng ?>, this.dataset.cust)">
-                                        <i class="bi bi-map-fill me-1"></i> ดูแผนที่
-                                    </button>
-                                    <a href="https://www.google.com/maps/dir/?api=1&destination=<?= urlencode($del_lat . ',' . $del_lng) ?>" 
-                                       target="_blank" 
-                                       rel="noopener noreferrer" 
-                                       class="btn text-white rounded-pill px-4 py-2 fw-bold text-decoration-none shadow-sm flex-fill flex-sm-grow-0 text-center"
-                                       style="background:linear-gradient(135deg, #7c3aed, #6d28d9); font-size:0.85rem; min-height:42px;">
-                                        <i class="bi bi-cursor-fill me-1"></i> นำทาง
-                                    </a>
-                                </div>
-                                <div id="mini_map_<?= (int)$order_id ?>" class="mini-order-map d-none mt-2.5 rounded-3 border" style="height:240px; width:100%; z-index:1;"></div>
-                            <?php endif; ?>
-                        </div>
                         <?php endif; ?>
-                    </div>
 
-                    <!-- Quick Status Ticker (ติ๊กเลือกสถานะแบบง่ายๆ) -->
-                    <div class="flex-shrink-0">
-                        <div class="small fw-bold text-muted mb-1 text-md-end"><i class="bi bi-check2-square me-1"></i> ติ๊กเปลี่ยนสถานะ:</div>
-                        <div class="status-ticker-group">
-                            <button type="button" class="status-tick-btn status-btn-pending <?= in_array($status, ['pending','paid']) ? 'active-pending' : '' ?>"
-                                    onclick="quickUpdateStatus(<?= $order_id ?>, 'pending', this)">
-                                ⏳ รอดำเนินการ
-                            </button>
-                            <button type="button" class="status-tick-btn status-btn-cooking <?= $status === 'cooking' ? 'active-cooking' : '' ?>"
-                                    onclick="quickUpdateStatus(<?= $order_id ?>, 'cooking', this)">
-                                🍳 กำลังทำ
-                            </button>
-                            <button type="button" class="status-tick-btn status-btn-completed <?= $status === 'completed' ? 'active-completed' : '' ?>"
-                                    onclick="quickUpdateStatus(<?= $order_id ?>, 'completed', this)">
-                                ✅ เสร็จแล้ว
-                            </button>
-                            <button type="button" class="status-tick-btn status-btn-cancelled <?= $status === 'cancelled' ? 'active-cancelled' : '' ?>"
-                                    onclick="quickUpdateStatus(<?= $order_id ?>, 'cancelled', this)">
-                                ❌ ยกเลิก
-                            </button>
+                        <div class="tf-total-row">
+                            <span>รวมทั้งหมด</span>
+                            <span><?= $total_price ?> ฿</span>
                         </div>
                     </div>
                 </div>
+
+                <!-- ส่วนที่ 3: ข้อมูลติดต่อลูกค้า & เครื่องมือ -->
+                <div class="tf-contact-row">
+                    <button type="button" class="tf-contact-pill" onclick="openChat(<?= $order_id ?>, 'ออเดอร์ #<?= $order_id ?> - <?= addslashes($cust_name) ?>')">
+                        <i class="bi bi-chat-dots-fill"></i> แชทกับลูกค้า
+                        <span class="chat-unread-dot" data-order-id="<?= $order_id ?>" style="display:none;"></span>
+                    </button>
+
+                    <?php if ($phone !== ''): ?>
+                        <a href="tel:<?= htmlspecialchars($phone) ?>" class="tf-contact-pill is-phone">
+                            <i class="bi bi-telephone-fill"></i> <?= htmlspecialchars($phone) ?>
+                        </a>
+                    <?php endif; ?>
+
+                    <?php if ($del_lat !== null && $del_lng !== null): ?>
+                        <button type="button"
+                                class="tf-contact-pill is-map"
+                                data-cust="<?= htmlspecialchars($row['display_name']) ?>"
+                                onclick="toggleOrderMiniMap(<?= $order_id ?>, <?= $del_lat ?>, <?= $del_lng ?>, this.dataset.cust)">
+                            <i class="bi bi-geo-alt-fill"></i> แผนที่
+                        </button>
+                        <a href="https://www.google.com/maps/dir/?api=1&destination=<?= urlencode($del_lat . ',' . $del_lng) ?>"
+                           target="_blank"
+                           rel="noopener noreferrer"
+                           class="tf-contact-pill is-map">
+                            <i class="bi bi-cursor-fill"></i> นำทาง
+                        </a>
+                    <?php endif; ?>
+
+                    <?php if (!empty($slip_img)): ?>
+                        <button type="button" class="tf-contact-pill is-slip" onclick="showSlip('view_slip.php?order_id=<?= $order_id; ?>', '<?= $order_id; ?>', '<?= addslashes($cust_name) ?>')">
+                            <i class="bi bi-receipt"></i> ดูสลิป
+                        </button>
+                    <?php endif; ?>
+                </div>
+
+                <?php if ($del_lat !== null && $del_lng !== null): ?>
+                    <div id="mini_map_<?= $order_id ?>" class="mini-order-map d-none mt-2 rounded-3 border" style="height:220px; width:100%; z-index:1;"></div>
+                <?php endif; ?>
+
+                <!-- ส่วนที่ 4: ปุ่มเปลี่ยนสถานะ (แสดงเฉพาะออเดอร์ที่ยังไม่เสร็จสิ้นหรือยกเลิก) -->
+                <?php if (!in_array($status, ['completed', 'cancelled'], true)): ?>
+                <div class="tf-status-action-wrap dropdown">
+                    <button type="button" class="tf-status-dropdown-btn dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false">
+                        <i class="bi bi-send-fill"></i>
+                        <span>เปลี่ยนสถานะ</span>
+                    </button>
+                    <ul class="dropdown-menu tf-status-dropdown-menu">
+                        <li>
+                            <button type="button" class="dropdown-item tf-status-option <?= $status === 'pending' ? 'is-active' : '' ?>" onclick="quickUpdateStatus(<?= $order_id ?>, 'pending', this)">
+                                <span><span class="badge rounded-pill me-2" style="background:#7c3aed;">&nbsp;</span>⏳ รอดำเนินการ</span>
+                                <?php if ($status === 'pending'): ?><i class="bi bi-check-lg"></i><?php endif; ?>
+                            </button>
+                        </li>
+                        <li>
+                            <button type="button" class="dropdown-item tf-status-option <?= $status === 'cooking' ? 'is-active' : '' ?>" onclick="quickUpdateStatus(<?= $order_id ?>, 'cooking', this)">
+                                <span><span class="badge rounded-pill me-2" style="background:#3b82f6;">&nbsp;</span>🍳 กำลังทำ</span>
+                                <?php if ($status === 'cooking'): ?><i class="bi bi-check-lg"></i><?php endif; ?>
+                            </button>
+                        </li>
+                        <li>
+                            <button type="button" class="dropdown-item tf-status-option" onclick="quickUpdateStatus(<?= $order_id ?>, 'completed', this)">
+                                <span><span class="badge rounded-pill me-2" style="background:#10b981;">&nbsp;</span>✅ เสร็จแล้ว</span>
+                            </button>
+                        </li>
+                        <li><hr class="dropdown-divider my-1"></li>
+                        <li>
+                            <button type="button" class="dropdown-item tf-status-option text-danger" onclick="quickUpdateStatus(<?= $order_id ?>, 'cancelled', this)">
+                                <span><span class="badge rounded-pill me-2" style="background:#ef4444;">&nbsp;</span>❌ ยกเลิก</span>
+                            </button>
+                        </li>
+                    </ul>
+                </div>
+                <?php endif; ?>
             </div>
             <?php
         }
@@ -1853,8 +2358,12 @@ try {
                                 card.remove();
                                 if (document.querySelectorAll('.order-row-card').length === 0) {
                                     window.location.reload();
+                                } else {
+                                    refreshOrdersSmart();
                                 }
                             }, 350);
+                        } else {
+                            refreshOrdersSmart();
                         }
                     }
 
@@ -2016,6 +2525,32 @@ try {
             } catch (e) {}
         }
 
+        let currentOrderSearch = '';
+
+        function toggleInlineOrderSearch() {
+            const wrap = document.getElementById('tfInlineSearchWrap');
+            const btn = document.getElementById('tfSearchToggleBtn');
+            const input = document.getElementById('mobileOrderSearch');
+            if (!wrap) return;
+            const willShow = !wrap.classList.contains('show');
+            wrap.classList.toggle('show', willShow);
+            if (btn) btn.classList.toggle('active', willShow);
+            if (willShow && input) {
+                setTimeout(() => input.focus(), 50);
+            } else if (!willShow && input && input.value !== '') {
+                syncOrderSearch('');
+            }
+        }
+
+        function syncOrderSearch(val) {
+            currentOrderSearch = (val || '').trim().toLowerCase();
+            const desktopInput = document.getElementById('desktopOrderSearch');
+            const mobileInput = document.getElementById('mobileOrderSearch');
+            if (desktopInput && desktopInput.value !== val) desktopInput.value = val;
+            if (mobileInput && mobileInput.value !== val) mobileInput.value = val;
+            applyDeliveryFilter();
+        }
+
         function setDeliveryFilter(filterType) {
             const state = loadUiState();
             state.deliveryFilter = filterType;
@@ -2026,21 +2561,37 @@ try {
         function applyDeliveryFilter() {
             const state = loadUiState();
             const activeFilter = state.deliveryFilter || 'all';
+            const delLabelMap = {
+                'all': '📦 ทั้งหมด',
+                'delivery': '🛵 เฉพาะส่ง',
+                'pickup': '🏪 เฉพาะรับเอง'
+            };
 
-            document.querySelectorAll('#deliveryTypeFilterGroup button[data-del-filter]').forEach(btn => {
+            const btnLabelEl = document.getElementById('deliveryFilterBtnLabel');
+            if (btnLabelEl) {
+                btnLabelEl.textContent = delLabelMap[activeFilter] || '📦 ทั้งหมด';
+            }
+
+            document.querySelectorAll('#deliveryTypeFilterGroup [data-del-filter]').forEach(btn => {
                 const f = btn.getAttribute('data-del-filter');
+                const chk = btn.querySelector('.del-check-icon');
                 if (f === activeFilter) {
-                    btn.classList.remove('btn-outline-secondary');
-                    btn.classList.add('btn-dark');
+                    btn.style.background = '#f5f3ff';
+                    btn.style.color = '#6d28d9';
+                    if (chk) chk.style.display = 'inline';
                 } else {
-                    btn.classList.remove('btn-dark');
-                    btn.classList.add('btn-outline-secondary');
+                    btn.style.background = '';
+                    btn.style.color = '';
+                    if (chk) chk.style.display = 'none';
                 }
             });
 
             document.querySelectorAll('#ordersListContainer .order-row-card').forEach(card => {
                 const dt = card.getAttribute('data-delivery-type') || 'pickup';
-                if (activeFilter === 'all' || dt === activeFilter) {
+                const haystack = (card.getAttribute('data-search') || '').toLowerCase();
+                const matchDelivery = (activeFilter === 'all' || dt === activeFilter);
+                const matchSearch = (currentOrderSearch === '' || haystack.includes(currentOrderSearch));
+                if (matchDelivery && matchSearch) {
                     card.style.display = '';
                 } else {
                     card.style.display = 'none';

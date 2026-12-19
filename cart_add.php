@@ -30,18 +30,24 @@ if (!isset($_SESSION['cart_addons'])) {
     $_SESSION['cart_addons'] = [];
 }
 
-// ตรวจสอบ Addon (ถ้าส่งมา)
+// ตรวจสอบ Addon และหมายเหตุ (ถ้าส่งมา)
 $addon_ids = [];
 if (!empty($_POST['addon_ids']) && is_array($_POST['addon_ids'])) {
     $addon_ids = array_slice(array_unique(array_filter(array_map('intval', $_POST['addon_ids']))), 0, 5);
 }
+$item_note = trim((string)($_POST['item_note'] ?? ''));
+$item_note = preg_replace('/\s+/u', ' ', $item_note);
+if (mb_strlen($item_note, 'UTF-8') > 120) {
+    $item_note = mb_substr($item_note, 0, 120, 'UTF-8');
+}
 
-if (!empty($addon_ids)) {
+if (!empty($addon_ids) || $item_note !== '') {
     sort($addon_ids);
-    $item_key = $food_id . '_' . substr(md5(implode(',', $addon_ids)), 0, 8);
+    $item_key = $food_id . '_' . substr(md5(implode(',', $addon_ids) . '|' . $item_note), 0, 8);
     $_SESSION['cart_addons'][$item_key] = [
         'food_id'   => $food_id,
-        'addon_ids' => $addon_ids
+        'addon_ids' => $addon_ids,
+        'note'      => $item_note
     ];
 } else {
     $item_key = (string)$food_id;

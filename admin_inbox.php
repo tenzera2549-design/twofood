@@ -564,7 +564,7 @@ require_once 'csrf.php';
                 display: none !important;
             }
 
-            /* Mobile Bottom Navigation (ชุดเดียวกับ admin_orders.php) */
+            /* Mobile Bottom Navigation (ชุดเดียวกับ admin_orders.php และ admin_orders_done.php) */
             .mobile-bottom-nav {
                 display: flex !important;
                 position: fixed;
@@ -572,9 +572,10 @@ require_once 'csrf.php';
                 left: 0;
                 right: 0;
                 z-index: 9990;
-                background: linear-gradient(135deg, #3b0764 0%, #5b21b6 50%, #7c3aed 100%);
-                box-shadow: 0 -4px 20px rgba(91, 33, 182, 0.25);
-                padding: 8px 0 calc(8px + env(safe-area-inset-bottom, 0px));
+                background: linear-gradient(135deg, #6d28d9 0%, #7c3aed 100%);
+                border-radius: 20px 20px 0 0;
+                box-shadow: 0 -4px 20px rgba(109, 40, 217, 0.22);
+                padding: 8px 6px calc(8px + env(safe-area-inset-bottom, 0px));
                 justify-content: space-around;
                 align-items: center;
             }
@@ -583,12 +584,12 @@ require_once 'csrf.php';
                 flex-direction: column;
                 align-items: center;
                 justify-content: center;
-                gap: 3px;
-                color: rgba(255, 255, 255, 0.65);
-                font-size: 0.68rem;
+                gap: 2px;
+                color: rgba(255, 255, 255, 0.78);
+                font-size: 0.7rem;
                 font-weight: 600;
                 text-decoration: none;
-                padding: 4px 6px;
+                padding: 4px 10px;
                 min-height: 44px;
                 min-width: 54px;
                 border-radius: 12px;
@@ -596,27 +597,18 @@ require_once 'csrf.php';
                 transition: all 0.2s ease;
             }
             .mob-nav-item i {
-                font-size: 1.3rem;
+                font-size: 1.25rem;
                 line-height: 1;
                 display: block;
             }
             .mob-nav-item.active {
-                color: #fcd34d;
-                background: rgba(255, 255, 255, 0.12);
+                color: #fde047;
+                font-weight: 800;
+                background: transparent;
             }
             .mob-nav-icon-wrap {
                 position: relative;
                 display: inline-flex;
-            }
-            .mob-nav-store-btn {
-                background: linear-gradient(135deg, #fcd34d 0%, #f59e0b 100%);
-                color: #1e1b4b !important;
-                border-radius: 14px;
-                padding: 6px 10px !important;
-                font-weight: 800;
-            }
-            .mob-nav-store-btn i {
-                font-size: 1.2rem !important;
             }
             /* Light Theme Bottom Nav for Admin Mode (matches admin_dashboard.php) */
             .mobile-bottom-nav.admin-light-nav {
@@ -773,27 +765,15 @@ require_once 'csrf.php';
     <nav class="mobile-bottom-nav" id="mobileBottomNav" aria-label="เมนูมือถือแม่ค้า">
         <a href="admin_orders.php?tab=active" class="mob-nav-item">
             <div class="mob-nav-icon-wrap">
-                <i class="bi bi-receipt"></i>
+                <i class="bi bi-receipt-cutoff"></i>
             </div>
-            <span>ค้างอยู่</span>
+            <span>คำสั่งซื้อ</span>
         </a>
-        <a href="admin_orders.php?tab=pending" class="mob-nav-item">
+        <a href="admin_orders_done.php" class="mob-nav-item">
             <div class="mob-nav-icon-wrap">
-                <i class="bi bi-hourglass-split"></i>
+                <i class="bi bi-bar-chart-line-fill"></i>
             </div>
-            <span>รอ</span>
-        </a>
-        <a href="admin_orders.php?tab=cooking" class="mob-nav-item">
-            <div class="mob-nav-icon-wrap">
-                <i class="bi bi-fire"></i>
-            </div>
-            <span>ทำอยู่</span>
-        </a>
-        <a href="admin_orders.php?tab=completed" class="mob-nav-item">
-            <div class="mob-nav-icon-wrap">
-                <i class="bi bi-check-circle"></i>
-            </div>
-            <span>เสร็จ</span>
+            <span>ยอดขาย</span>
         </a>
         <a href="admin_inbox.php" class="mob-nav-item active position-relative">
             <div class="mob-nav-icon-wrap">
@@ -802,7 +782,7 @@ require_once 'csrf.php';
             </div>
             <span>แชทลูกค้า</span>
         </a>
-        <a href="index.php" target="_blank" class="mob-nav-item mob-nav-store-btn">
+        <a href="index.php" target="_blank" class="mob-nav-item">
             <div class="mob-nav-icon-wrap">
                 <i class="bi bi-shop-window"></i>
             </div>

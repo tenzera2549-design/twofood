@@ -44,7 +44,7 @@ $payment_promptpay = trim((string)($_ENV['PAYMENT_PROMPTPAY'] ?? getenv('PAYMENT
 $payment_bank      = trim((string)($_ENV['PAYMENT_BANK'] ?? getenv('PAYMENT_BANK') ?: ''));
 $payment_account   = trim((string)($_ENV['PAYMENT_ACCOUNT'] ?? getenv('PAYMENT_ACCOUNT') ?: ($_ENV['RECEIVER_ACCOUNT'] ?? getenv('RECEIVER_ACCOUNT') ?: '')));
 
-$has_payment_channel = (!empty($payment_name) || !empty($payment_promptpay) || !empty($payment_bank) || !empty($payment_account));
+$has_payment_channel = (!empty($payment_name) || !empty($payment_promptpay) || !empty($payment_bank) || !empty($payment_account) || file_exists($qr_dest));
 
 define('RECEIVER_PHONE',   $payment_promptpay);
 define('RECEIVER_ACCOUNT', $payment_account);
@@ -263,6 +263,7 @@ if (!empty($_SESSION['cart'])) {
                 'price'        => $effective_unit_price,
                 'base_price'   => $base_price,
                 'addons'       => $addons_list,
+                'item_note'    => trim((string)($_SESSION['cart_addons'][$item_key]['note'] ?? '')),
                 'subtotal'     => $subtotal,
                 'is_available' => $is_on,
             ];
@@ -683,6 +684,22 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                                     $adi['name'],
                                     $adi['price'],
                                     $addon_qty
+                                ]);
+                            }
+
+                            // บันทึกคำสั่งเสริม/หมายเหตุของเมนู (ถ้ามี)
+                            $item_note = trim((string)($_SESSION['cart_addons'][$item_key]['note'] ?? ''));
+                            $item_note = preg_replace('/\s+/u', ' ', $item_note);
+                            if ($item_note !== '') {
+                                if (mb_strlen($item_note, 'UTF-8') > 120) {
+                                    $item_note = mb_substr($item_note, 0, 120, 'UTF-8');
+                                }
+                                $stmt_addon->execute([
+                                    $order_id,
+                                    $food_id,
+                                    'หมายเหตุ: ' . $item_note,
+                                    0,
+                                    1
                                 ]);
                             }
                         }
@@ -1848,6 +1865,11 @@ $server_timestamp    = $server_now_bkk->getTimestamp();
                                             <i class="bi bi-plus-circle text-primary me-1"></i><?= htmlspecialchars(implode(', ', array_map(function($a) { return $a['name'] . ' (+' . number_format($a['price'], 0) . '฿)'; }, $item['addons']))); ?>
                                         </div>
                                     <?php endif; ?>
+                                    <?php if (!empty($item['item_note'])): ?>
+                                        <div class="small mt-1 fw-semibold" style="font-size:0.8rem; color:#7c3aed;">
+                                            <i class="bi bi-chat-left-text-fill me-1"></i>หมายเหตุ: <?= htmlspecialchars($item['item_note']); ?>
+                                        </div>
+                                    <?php endif; ?>
                                 </div>
                             <?php endforeach; ?>
                             <div class="d-flex justify-content-between align-items-center py-1.5 text-muted small" id="summary_delivery_row_dt" style="display:none !important;">
@@ -2251,6 +2273,11 @@ $server_timestamp    = $server_now_bkk->getTimestamp();
                                 <?php if (!empty($item['addons'])): ?>
                                     <div class="text-muted" style="font-size:0.72rem; margin-top:2px;">
                                         + <?= htmlspecialchars(implode(', ', array_map(function($a) { return $a['name'] . ' (+' . number_format($a['price'], 0) . '฿)'; }, $item['addons']))); ?>
+                                    </div>
+                                <?php endif; ?>
+                                <?php if (!empty($item['item_note'])): ?>
+                                    <div style="font-size:0.72rem; margin-top:2px; color:#7c3aed; font-weight:600;">
+                                        <i class="bi bi-chat-left-text me-1"></i>หมายเหตุ: <?= htmlspecialchars($item['item_note']); ?>
                                     </div>
                                 <?php endif; ?>
                             </div>
