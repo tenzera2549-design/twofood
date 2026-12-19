@@ -7,6 +7,9 @@
     'use strict';
 
     let audioCtx = null;
+    let audioUnlocked = false;
+    let orderPollingStopped = false;
+    let orderPollTimer = null;
     const NOTIFIED_STATUS_KEY = 'twofood_notified_order_statuses';
     const NOTIF_HISTORY_KEY   = 'twofood_notif_history';
     const NOTIF_UNREAD_KEY    = 'twofood_notif_unread';
@@ -15,20 +18,24 @@
     // 1. Web Audio API Engine
     // =========================================================================
     function getAudioContext() {
+        if (!audioUnlocked) return null;
         if (!audioCtx) {
             const AudioContextClass = window.AudioContext || window.webkitAudioContext;
             if (AudioContextClass) audioCtx = new AudioContextClass();
         }
-        if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+        if (audioCtx && audioCtx.state === 'suspended') {
+            audioCtx.resume().catch(() => {});
+        }
         return audioCtx;
     }
 
     function unlockAudio() {
+        audioUnlocked = true;
         try { getAudioContext(); } catch (e) {}
     }
 
-    document.addEventListener('click', unlockAudio, { once: false });
-    document.addEventListener('touchstart', unlockAudio, { once: false });
+    document.addEventListener('click', unlockAudio, { once: true, passive: true });
+    document.addEventListener('touchstart', unlockAudio, { once: true, passive: true });
 
     function playFoodReadySound(isCooking = false) {
         try {
@@ -220,9 +227,24 @@
     // =========================================================================
     // 5. Customer Order Realtime Polling Engine
     // =========================================================================
+    function isUserLoggedIn() {
+        const meta = document.querySelector('meta[name="tf-logged-in"]');
+        if (meta && meta.getAttribute('content') === '0') return false;
+        if (window.TF_LOGGED_IN === false) return false;
+        return true;
+    }
+
     function checkCustomerOrders() {
+        if (orderPollingStopped || !isUserLoggedIn()) return;
         fetch('api_check_customer_orders.php', { cache: 'no-store' })
-            .then(res => res.json())
+            .then(res => {
+                if (res.status === 401 || res.status === 403) {
+                    orderPollingStopped = true;
+                    if (orderPollTimer) clearInterval(orderPollTimer);
+                    return null;
+                }
+                return res.json();
+            })
             .then(data => {
                 if (!data || !data.success) return;
 
@@ -247,16 +269,14 @@
                     }
                 });
             })
-            .catch(err => console.warn("Error checking customer orders:", err));
+            .catch(() => {});
     }
 
     // Initialize
     document.addEventListener('DOMContentLoaded', () => {
-        if ("Notification" in window && Notification.permission === "default") {
-            Notification.requestPermission();
-        }
+        if (!isUserLoggedIn()) return;
         checkCustomerOrders();
-        setInterval(checkCustomerOrders, 3000);
+        orderPollTimer = setInterval(checkCustomerOrders, 3000);
     });
 
 })();

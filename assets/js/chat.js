@@ -543,8 +543,10 @@
     // ระบบเสียงแจ้งเตือนแชท (Web Audio API - ปลอดภัย 100% ไม่โหลดภายนอก)
     // =============================================================
     let tfAudioCtx = null;
+    let tfAudioUnlocked = false;
 
     function getAudioContext() {
+        if (!tfAudioUnlocked) return null;
         if (!tfAudioCtx) {
             const AudioContextClass = window.AudioContext || window.webkitAudioContext;
             if (AudioContextClass) {
@@ -556,6 +558,7 @@
 
     // ปลดล็อค Autoplay เมื่อผู้ใช้คลิกหรือแตะบนหน้าจอครั้งแรก
     function unlockAudioContext() {
+        tfAudioUnlocked = true;
         const ctx = getAudioContext();
         if (ctx && ctx.state === 'suspended') {
             ctx.resume().catch(() => {});
@@ -756,8 +759,22 @@
         return isDrawerOpen ? 4000 : 5000; // เปิดแชท = 4 วินาที, ปิด = 5 วินาที
     }
 
+    let chatPollingStopped = false;
+
+    function isUserLoggedIn() {
+        const meta = document.querySelector('meta[name="tf-logged-in"]');
+        if (meta && meta.getAttribute('content') === '0') {
+            return false;
+        }
+        if (window.TF_LOGGED_IN === false) {
+            return false;
+        }
+        return true;
+    }
+
     function scheduleNextPolling() {
         if (dynamicPollTimer) clearTimeout(dynamicPollTimer);
+        if (chatPollingStopped || !isUserLoggedIn()) return;
         const interval = getPollIntervalMs();
         dynamicPollTimer = setTimeout(async () => {
             await executeDynamicChatPoll();
@@ -766,6 +783,8 @@
     }
 
     async function executeDynamicChatPoll() {
+        if (chatPollingStopped || !isUserLoggedIn()) return;
+
         const drawer = document.getElementById('tf-chat-drawer');
         const isDrawerOpen = drawer && drawer.classList.contains('active');
 
@@ -783,6 +802,12 @@
                     'X-Requested-With': 'XMLHttpRequest'
                 }
             });
+            if (res.status === 401 || res.status === 403) {
+                chatPollingStopped = true;
+                if (dynamicPollTimer) clearTimeout(dynamicPollTimer);
+                return;
+            }
+            if (!res.ok) return;
             const data = await res.json();
             if (!data.success) return;
 
