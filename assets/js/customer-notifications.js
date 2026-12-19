@@ -10,6 +10,9 @@
     let audioUnlocked = false;
     let orderPollingStopped = false;
     let orderPollTimer = null;
+    let isCheckingOrders = false;
+    let activeFetchController = null;
+    const POLL_INTERVAL_MS    = 12000;
     const NOTIFIED_STATUS_KEY = 'twofood_notified_order_statuses';
     const NOTIF_HISTORY_KEY   = 'twofood_notif_history';
     const NOTIF_UNREAD_KEY    = 'twofood_notif_unread';
@@ -208,10 +211,6 @@
             modalDiv.style.transition = 'opacity 0.3s ease';
             setTimeout(() => {
                 modalDiv.remove();
-                // เมื่อลูกค้ากดปุ่มรับทราบแล้ว หากอยู่ในหน้า my_orders.php ให้รีโหลดเพื่อแสดงผลอัปเดตทันที
-                if (window.location.pathname.includes('my_orders.php')) {
-                    window.location.reload();
-                }
             }, 300);
         });
 
@@ -235,14 +234,25 @@
     }
 
     function checkCustomerOrders() {
-        if (orderPollingStopped || !isUserLoggedIn()) return;
-        fetch('api_check_customer_orders.php', { cache: 'no-store' })
+        if (orderPollingStopped || !isUserLoggedIn() || document.hidden || isCheckingOrders) return;
+        isCheckingOrders = true;
+        if (activeFetchController) {
+            try { activeFetchController.abort(); } catch (e) {}
+        }
+        activeFetchController = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+        const timeoutId = activeFetchController ? setTimeout(() => activeFetchController.abort(), 10000) : null;
+
+        fetch('api_check_customer_orders.php', {
+            cache: 'no-store',
+            signal: activeFetchController ? activeFetchController.signal : undefined
+        })
             .then(res => {
                 if (res.status === 401 || res.status === 403) {
                     orderPollingStopped = true;
                     if (orderPollTimer) clearInterval(orderPollTimer);
                     return null;
                 }
+                if (!res.ok) return null;
                 return res.json();
             })
             .then(data => {
@@ -256,27 +266,38 @@
                     const status  = order.status;
                     const statusKey = `${orderId}_${status}`;
 
-                    // บันทึก history ทุก status ที่เปลี่ยน
-                    saveNotifHistory(order);
-
+                    // บันทึก history เฉพาะเมื่อยังไม่เคยบันทึกสถานะนี้มาก่อน
                     if (!notifiedList.includes(statusKey)) {
-                        console.log("Customer order status changed:", statusKey);
+                        saveNotifHistory(order);
+                        addNotifiedStatus(statusKey);
+
+                        window.dispatchEvent(new CustomEvent('tf:orderStatusUpdated', { detail: order }));
+
                         if (status === 'cooking' || status === 'completed') {
                             playFoodReadySound(status === 'cooking');
                             showOrderStatusModal(order);
                         }
-                        addNotifiedStatus(statusKey);
                     }
                 });
             })
-            .catch(() => {});
+            .catch(() => {})
+            .finally(() => {
+                if (timeoutId) clearTimeout(timeoutId);
+                isCheckingOrders = false;
+            });
     }
+
+    document.addEventListener('visibilitychange', () => {
+        if (!document.hidden && !orderPollingStopped && isUserLoggedIn()) {
+            checkCustomerOrders();
+        }
+    });
 
     // Initialize
     document.addEventListener('DOMContentLoaded', () => {
         if (!isUserLoggedIn()) return;
         checkCustomerOrders();
-        orderPollTimer = setInterval(checkCustomerOrders, 3000);
+        orderPollTimer = setInterval(checkCustomerOrders, POLL_INTERVAL_MS);
     });
 
 })();
