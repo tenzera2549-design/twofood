@@ -33,13 +33,57 @@ if (!function_exists('storage_supabase_url')) {
 
 if (!function_exists('storage_public_bucket')) {
     function storage_public_bucket(): string {
-        return storage_env('SUPABASE_BUCKET_PUBLIC', 'food-images');
+        $b = storage_env('SUPABASE_BUCKET_PUBLIC', '');
+        return $b !== '' ? $b : 'food-images';
     }
 }
 
 if (!function_exists('storage_private_bucket')) {
     function storage_private_bucket(): string {
-        return storage_env('SUPABASE_BUCKET_PRIVATE', 'private-uploads');
+        $b = storage_env('SUPABASE_BUCKET_PRIVATE', '');
+        return $b !== '' ? $b : 'private-uploads';
+    }
+}
+
+if (!function_exists('storage_is_jwt_key')) {
+    function storage_is_jwt_key(string $key): bool {
+        return substr_count($key, '.') === 2 && str_starts_with($key, 'eyJ');
+    }
+}
+
+if (!function_exists('storage_auth_headers')) {
+    /**
+     * สร้าง HTTP headers สำหรับ Supabase Storage REST API
+     * รองรับทั้งคีย์รูปแบบใหม่ (sb_secret_...) และ legacy JWT service_role key (eyJ...)
+     */
+    function storage_auth_headers(string $serviceKey, array $extraHeaders = []): array {
+        $headers = ['apikey: ' . $serviceKey];
+        if (storage_is_jwt_key($serviceKey)) {
+            $headers[] = 'Authorization: Bearer ' . $serviceKey;
+        }
+        foreach ($extraHeaders as $h) {
+            $headers[] = $h;
+        }
+        return $headers;
+    }
+}
+
+if (!function_exists('storage_sanitize_object_path')) {
+    function storage_sanitize_object_path(string $objectPath): string {
+        $parts = explode('/', str_replace('\\', '/', ltrim($objectPath, '/')));
+        $clean = [];
+        foreach ($parts as $p) {
+            $p = trim($p);
+            if ($p === '' || $p === '.' || $p === '..') {
+                continue;
+            }
+            $p = preg_replace('/[^a-zA-Z0-9._-]/', '_', $p);
+            $p = ltrim($p, '.');
+            if ($p !== '') {
+                $clean[] = $p;
+            }
+        }
+        return implode('/', $clean);
     }
 }
 
@@ -111,13 +155,13 @@ if (!function_exists('get_food_image_url')) {
             return $img;
         }
         $filename = basename($img);
-        $publicBase = storage_public_base_url();
-        if ($publicBase !== '') {
-            return $publicBase . '/' . rawurlencode($filename);
-        }
         $resolved = resolve_local_upload_filename($filename);
         if ($resolved !== null) {
             return 'uploads/' . rawurlencode($resolved);
+        }
+        $publicBase = storage_public_base_url();
+        if ($publicBase !== '') {
+            return $publicBase . '/' . rawurlencode($filename);
         }
         return FOOD_IMAGE_PLACEHOLDER;
     }
@@ -151,9 +195,36 @@ if (!function_exists('storage_upload_bytes')) {
             return ['success' => false, 'error' => 'เซิร์ฟเวอร์ไม่รองรับ cURL สำหรับอัปโหลดไฟล์'];
         }
 
-        $encodedPath = storage_encode_path($objectPath);
+        $bucket = trim($bucket);
+        if ($bucket === '' || !preg_match('/^[a-zA-Z0-9._-]+$/', $bucket)) {
+            error_log('Supabase storage upload failed: invalid bucket name');
+            return ['success' => false, 'error' => 'ชื่อ Bucket จัดเก็บไฟล์ไม่ถูกต้อง'];
+        }
+
+        if ($binary === '') {
+            return ['success' => false, 'error' => 'ไม่พบข้อมูลไฟล์รูปภาพสำหรับอัปโหลด'];
+        }
+
+        $allowedMimes = [
+            'image/jpeg' => ['jpg', 'jpeg'],
+            'image/png'  => ['png'],
+            'image/webp' => ['webp'],
+        ];
+        $mime = strtolower(trim(explode(';', $mime)[0]));
+        if (!isset($allowedMimes[$mime])) {
+            return ['success' => false, 'error' => 'รูปแบบไฟล์ไม่ถูกต้อง อนุญาตเฉพาะรูปภาพ JPG, PNG หรือ WebP เท่านั้น'];
+        }
+
+        $sanitizedPath = storage_sanitize_object_path($objectPath);
+        $encodedPath   = storage_encode_path($sanitizedPath);
         if ($encodedPath === '') {
             return ['success' => false, 'error' => 'ชื่อไฟล์ปลายทางไม่ถูกต้อง'];
+        }
+
+        $ext = strtolower(pathinfo($sanitizedPath, PATHINFO_EXTENSION));
+        if ($ext === '' || !in_array($ext, $allowedMimes[$mime], true)) {
+            $sanitizedPath .= '.' . $allowedMimes[$mime][0];
+            $encodedPath    = storage_encode_path($sanitizedPath);
         }
 
         $url = storage_supabase_url() . '/storage/v1/object/' . rawurlencode($bucket) . '/' . $encodedPath;
@@ -166,12 +237,10 @@ if (!function_exists('storage_upload_bytes')) {
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_CONNECTTIMEOUT => 10,
             CURLOPT_TIMEOUT        => 20,
-            CURLOPT_HTTPHEADER     => [
-                'Authorization: Bearer ' . $serviceKey,
-                'apikey: ' . $serviceKey,
+            CURLOPT_HTTPHEADER     => storage_auth_headers($serviceKey, [
                 'Content-Type: ' . $mime,
                 'x-upsert: true',
-            ],
+            ]),
         ]);
 
         $respBody = curl_exec($ch);
@@ -185,8 +254,29 @@ if (!function_exists('storage_upload_bytes')) {
         }
 
         if ($httpCode < 200 || $httpCode >= 300) {
-            error_log("Supabase storage upload HTTP {$httpCode} (bucket={$bucket}, path={$encodedPath})");
-            return ['success' => false, 'error' => 'อัปโหลดรูปภาพไปยัง Storage ไม่สำเร็จ (HTTP ' . $httpCode . ')'];
+            $safeResp = substr(preg_replace('/\s+/', ' ', (string)$respBody), 0, 500);
+            error_log("Supabase storage upload HTTP {$httpCode} (bucket={$bucket}, path={$encodedPath}): {$safeResp}");
+
+            $errJson = json_decode((string)$respBody, true);
+            $errText = strtolower(trim((string)($errJson['message'] ?? $errJson['error'] ?? $safeResp)));
+
+            if (str_contains($errText, 'bucket not found') || str_contains($errText, 'not found')) {
+                return ['success' => false, 'error' => 'ไม่พบพื้นที่จัดเก็บรูปภาพ (Bucket) ในระบบ กรุณาติดต่อผู้ดูแลร้าน'];
+            }
+            if (str_contains($errText, 'mime') || str_contains($errText, 'content-type')) {
+                return ['success' => false, 'error' => 'ชนิดไฟล์รูปภาพไม่รองรับโดยระบบจัดเก็บ (อนุญาตเฉพาะ JPG, PNG, WebP)'];
+            }
+            if ($httpCode === 401 || $httpCode === 403 || str_contains($errText, 'jwt') || str_contains($errText, 'jws') || str_contains($errText, 'signature') || str_contains($errText, 'unauthorized')) {
+                return ['success' => false, 'error' => 'การยืนยันสิทธิ์กับระบบจัดเก็บรูปภาพไม่สำเร็จ กรุณาติดต่อผู้ดูแลร้าน'];
+            }
+            if ($httpCode === 413 || str_contains($errText, 'too large') || str_contains($errText, 'payload')) {
+                return ['success' => false, 'error' => 'ขนาดไฟล์รูปภาพใหญ่เกินขีดจำกัดของระบบจัดเก็บ'];
+            }
+            if (str_contains($errText, 'already exists') || str_contains($errText, 'duplicate')) {
+                return ['success' => false, 'error' => 'เกิดข้อขัดแย้งของชื่อไฟล์ในระบบจัดเก็บ กรุณาลองใหม่อีกครั้ง'];
+            }
+
+            return ['success' => false, 'error' => 'อัปโหลดรูปภาพไปยังระบบจัดเก็บไม่สำเร็จ (HTTP ' . $httpCode . ') กรุณาลองใหม่อีกครั้ง'];
         }
 
         return ['success' => true, 'error' => ''];
@@ -217,10 +307,7 @@ if (!function_exists('storage_download_bytes')) {
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_CONNECTTIMEOUT => 10,
             CURLOPT_TIMEOUT        => 20,
-            CURLOPT_HTTPHEADER     => [
-                'Authorization: Bearer ' . $serviceKey,
-                'apikey: ' . $serviceKey,
-            ],
+            CURLOPT_HTTPHEADER     => storage_auth_headers($serviceKey),
         ]);
 
         $body     = curl_exec($ch);
@@ -235,6 +322,8 @@ if (!function_exists('storage_download_bytes')) {
         }
 
         if ($httpCode < 200 || $httpCode >= 300) {
+            $safeResp = substr(preg_replace('/\s+/', ' ', (string)$body), 0, 300);
+            error_log("Supabase storage download HTTP {$httpCode} (bucket={$bucket}, path={$encodedPath}): {$safeResp}");
             return ['success' => false, 'body' => '', 'content_type' => '', 'status' => $httpCode];
         }
 
@@ -265,10 +354,7 @@ if (!function_exists('storage_delete_object')) {
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_CONNECTTIMEOUT => 10,
             CURLOPT_TIMEOUT        => 15,
-            CURLOPT_HTTPHEADER     => [
-                'Authorization: Bearer ' . $serviceKey,
-                'apikey: ' . $serviceKey,
-            ],
+            CURLOPT_HTTPHEADER     => storage_auth_headers($serviceKey),
         ]);
 
         $resp     = curl_exec($ch);
@@ -310,11 +396,9 @@ if (!function_exists('storage_create_signed_url')) {
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_CONNECTTIMEOUT => 10,
             CURLOPT_TIMEOUT        => 15,
-            CURLOPT_HTTPHEADER     => [
-                'Authorization: Bearer ' . $serviceKey,
-                'apikey: ' . $serviceKey,
+            CURLOPT_HTTPHEADER     => storage_auth_headers($serviceKey, [
                 'Content-Type: application/json',
-            ],
+            ]),
         ]);
 
         $resp     = curl_exec($ch);
@@ -322,6 +406,8 @@ if (!function_exists('storage_create_signed_url')) {
         curl_close($ch);
 
         if ($resp === false || $httpCode < 200 || $httpCode >= 300) {
+            $safeResp = substr(preg_replace('/\s+/', ' ', (string)$resp), 0, 300);
+            error_log("Supabase storage signed URL HTTP {$httpCode} (bucket={$bucket}, path={$encodedPath}): {$safeResp}");
             return null;
         }
 
