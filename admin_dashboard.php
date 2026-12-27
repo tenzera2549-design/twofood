@@ -1309,6 +1309,12 @@ function getTierInfo(int $rank): array {
                         </a>
                     </li>
                     <li class="adm-d-menu-item">
+                        <a href="admin_qrcode.php">
+                            <i class="bi bi-qr-code-scan"></i>
+                            <span>สร้าง QR Code</span>
+                        </a>
+                    </li>
+                    <li class="adm-d-menu-item">
                         <a href="javascript:void(0);" class="adm-sidebar-notif-btn" onclick="toggleAdminNotifCenter(event);">
                             <i class="bi bi-bell-fill"></i>
                             <span>แจ้งเตือน</span>
@@ -1634,6 +1640,10 @@ function getTierInfo(int $rank): array {
                     <a href="admin_reviews.php" class="adm-m-menu-item">
                         <i class="bi bi-star-fill"></i>
                         <span>รีวิวจากลูกค้า</span>
+                    </a>
+                    <a href="admin_qrcode.php" class="adm-m-menu-item">
+                        <i class="bi bi-qr-code-scan"></i>
+                        <span>สร้าง QR Code</span>
                     </a>
                 </nav>
             </div>

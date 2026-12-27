@@ -708,6 +708,9 @@ body { background: #f0f4f8; min-height: 100vh; }
           <a href="admin_finance.php"><i class="bi bi-bar-chart-line-fill"></i><span>รายงานและสถิติ</span></a>
         </li>
         <li class="adm-d-menu-item">
+          <a href="admin_qrcode.php"><i class="bi bi-qr-code-scan"></i><span>สร้าง QR Code</span></a>
+        </li>
+        <li class="adm-d-menu-item">
           <a href="javascript:void(0);" class="adm-sidebar-notif-btn" onclick="toggleAdminNotifCenter(event);"><i class="bi bi-bell-fill"></i><span>แจ้งเตือน</span><span class="adm-d-menu-badge"></span></a>
         </li>
       </ul>
