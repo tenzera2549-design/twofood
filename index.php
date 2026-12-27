@@ -1312,9 +1312,14 @@ function getTierBadge(int $rank): array {
                             <span id="dtCartTotalPrice" class="fw-extrabold text-purple fs-5" style="font-weight: 800; color: #7c3aed;"><?= number_format($dt_cart_total, 2); ?> ฿</span>
                         </div>
 
-                        <a href="cart.php" class="dt-checkout-btn">
-                            <i class="bi bi-cart-check-fill me-1"></i>
-                            <span>สั่งซื้อเลย →</span>
+                        <a href="<?= $is_store_open ? 'cart.php' : 'javascript:void(0);' ?>" class="dt-checkout-btn tf-rt-sidebar-checkout-btn <?= !$is_store_open ? 'btn-disabled' : '' ?>" <?= !$is_store_open ? 'style="background:#cbd5e1; color:#64748b; cursor:not-allowed; pointer-events:none;"' : '' ?>>
+                            <?php if ($is_store_open): ?>
+                                <i class="bi bi-cart-check-fill me-1"></i>
+                                <span>สั่งซื้อเลย →</span>
+                            <?php else: ?>
+                                <i class="bi bi-lock-fill me-1"></i>
+                                <span>ร้านปิดชั่วคราว</span>
+                            <?php endif; ?>
                         </a>
                     </div>
                 </div>
@@ -1578,7 +1583,7 @@ function getTierBadge(int $rank): array {
                         </div>
 
                         <div class="d-grid gap-2">
-                            <button id="resultAddToCartBtn" type="button" onclick="addWinnerToCart()" class="btn btn-purple py-3 fs-5 fw-bold rounded-pill shadow text-white border-0" style="background: linear-gradient(135deg, #7c3aed, #6d28d9); cursor: pointer;">
+                            <button id="resultAddToCartBtn" type="button" onclick="addWinnerToCart()" class="btn btn-purple py-3 fs-5 fw-bold rounded-pill shadow text-white border-0 tf-rt-order-btn" style="background: linear-gradient(135deg, #7c3aed, #6d28d9); cursor: pointer;">
                                 <i class="bi bi-cart-plus-fill me-2"></i> เพิ่มลงตะกร้าทันที!
                             </button>
                             <button class="btn btn-outline-secondary rounded-pill py-2 fw-semibold" onclick="spinFoodRoulette()">
@@ -1775,6 +1780,10 @@ function getTierBadge(int $rank): array {
         }
 
         function addWinnerToCart() {
+            if (window.TwoFoodRealtime && window.TwoFoodRealtime.state && !window.TwoFoodRealtime.state.storeOpen) {
+                alert(window.TwoFoodRealtime.state.closeMessage || 'ขณะนี้ร้านปิดให้บริการชั่วคราว');
+                return;
+            }
             if (!currentWinnerFoodId) return;
             updateCartItemAjax(currentWinnerFoodId, 'add');
             const modalEl = document.getElementById('randomFoodModal');

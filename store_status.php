@@ -35,7 +35,7 @@ if (!function_exists('get_store_status')) {
             return $cached;
         }
 
-        $defaultMsg = 'ขณะนี้ร้านปิดให้บริการชั่วคราว กรุณากลับมาสั่งใหม่อีกครั้ง';
+        $defaultMsg = 'กรุณารอร้านเปิดให้บริการอีกครั้ง';
         $result = [
             'is_open'       => true,
             'close_message' => $defaultMsg,
