@@ -1117,7 +1117,7 @@ if (!empty($_SESSION['cart'])) {
                                 }
                             }
                         ?>
-                        <div class="dt-order-card dt-order-item" data-group="<?= $dt_group ?>">
+                        <div class="dt-order-card dt-order-item" data-order-id="<?= (int)$row['order_id'] ?>" data-group="<?= $dt_group ?>">
                             <div class="dt-oc-head <?= $headClass ?>">
                                 <div class="d-flex align-items-center gap-2 flex-wrap">
                                     <span class="dt-order-num">ออเดอร์ <span>#<?= $row['order_id'] ?></span></span>
@@ -1402,7 +1402,7 @@ if (!empty($_SESSION['cart'])) {
                         }
                     }
                 ?>
-                <div class="mo-card">
+                <div class="mo-card" data-order-id="<?= (int)$row['order_id'] ?>">
                     <!-- Order Header -->
                     <div class="mo-card-header">
                         <div>
@@ -1853,21 +1853,138 @@ if (!empty($_SESSION['cart'])) {
                 });
             });
 
-            // ฟัง event เมื่อสถานะออเดอร์เปลี่ยนจาก customer-notifications.js (อัปเดตเฉพาะจุด ไม่รีโหลดทั้งหน้า)
+            // ฟัง event เมื่อสถานะออเดอร์เปลี่ยนจาก Supabase Realtime / customer-notifications.js (อัปเดต Timeline ทันทีโดยไม่รีโหลดทั้งหน้า)
+            function applyRealtimeOrderStatusToMyOrders(orderId, rawStatus) {
+                const s = String(rawStatus || 'pending').trim().toLowerCase();
+                const norm = ['cooking', 'กำลังทำ', 'กำลังปรุง'].includes(s) ? 'cooking'
+                    : (['completed', 'finished', 'done', 'เสร็จแล้ว', 'พร้อมรับ'].includes(s) ? 'completed'
+                    : (['cancelled', 'canceled', 'ยกเลิก'].includes(s) ? 'cancelled' : 'pending'));
+
+                const isCooking   = (norm === 'cooking');
+                const isCompleted = (norm === 'completed');
+                const isCancelled = (norm === 'cancelled');
+
+                // 1. อัปเดตการ์ดฝั่ง Desktop
+                document.querySelectorAll('.dt-order-card[data-order-id="' + orderId + '"]').forEach(card => {
+                    card.setAttribute('data-group', isCompleted ? 'completed' : (isCancelled ? 'cancelled' : 'active'));
+
+                    const head = card.querySelector('.dt-oc-head');
+                    if (head) {
+                        head.classList.remove('active', 'completed', 'cancelled');
+                        head.classList.add(isCompleted ? 'completed' : (isCancelled ? 'cancelled' : 'active'));
+                    }
+
+                    const pill = card.querySelector('.dt-status-pill');
+                    if (pill) {
+                        pill.classList.remove('pill-pending', 'pill-cooking', 'pill-completed', 'pill-cancelled');
+                        if (isCooking) {
+                            pill.classList.add('pill-cooking');
+                            pill.textContent = '🍳 กำลังทำอาหาร';
+                        } else if (isCompleted) {
+                            pill.classList.add('pill-completed');
+                            pill.textContent = '✅ พร้อมรับ / เสร็จแล้ว';
+                        } else if (isCancelled) {
+                            pill.classList.add('pill-cancelled');
+                            pill.textContent = '❌ ยกเลิกแล้ว';
+                        } else {
+                            pill.classList.add('pill-pending');
+                            pill.textContent = '⏳ รอดำเนินการ';
+                        }
+                    }
+
+                    const stepper = card.querySelector('.dt-stepper');
+                    if (stepper) {
+                        if (isCancelled) {
+                            stepper.style.display = 'none';
+                        } else {
+                            stepper.style.display = '';
+                            const steps = stepper.querySelectorAll('.dt-step');
+                            if (steps.length >= 3) {
+                                const s1Done = isCooking || isCompleted;
+                                const s2Done = isCompleted;
+
+                                steps[0].className = 'dt-step ' + (s1Done ? 'done' : 'active active-pending');
+                                const c0 = steps[0].querySelector('.dt-step-circle');
+                                if (c0) c0.innerHTML = s1Done ? '<i class="bi bi-check2"></i>' : '<i class="bi bi-hourglass-split"></i>';
+
+                                steps[1].className = 'dt-step ' + (s2Done ? 'done' : (isCooking ? 'active active-cooking' : ''));
+                                const c1 = steps[1].querySelector('.dt-step-circle');
+                                if (c1) c1.innerHTML = s2Done ? '<i class="bi bi-check2"></i>' : '<i class="bi bi-egg-fried"></i>';
+
+                                steps[2].className = 'dt-step ' + (isCompleted ? 'done active active-completed' : '');
+                                const c2 = steps[2].querySelector('.dt-step-circle');
+                                if (c2) c2.innerHTML = '<i class="bi bi-check2-circle"></i>';
+                            }
+                        }
+                    }
+
+                    if (norm !== 'pending') {
+                        const cancelForm = card.querySelector('form input[name="action"][value="cancel_order"]')?.closest('form');
+                        if (cancelForm) cancelForm.remove();
+                    }
+                });
+
+                // 2. อัปเดตการ์ดฝั่ง Mobile
+                document.querySelectorAll('.mo-card[data-order-id="' + orderId + '"]').forEach(card => {
+                    const badge = card.querySelector('.mo-status-badge');
+                    if (badge) {
+                        badge.classList.remove('mo-status-active', 'mo-status-done', 'mo-status-cancel');
+                        if (isCompleted) {
+                            badge.classList.add('mo-status-done');
+                            badge.innerHTML = '<i class="bi bi-check-circle-fill"></i> เสร็จสิ้น';
+                        } else if (isCancelled) {
+                            badge.classList.add('mo-status-cancel');
+                            badge.innerHTML = '<i class="bi bi-x-circle-fill"></i> ยกเลิก';
+                        } else if (isCooking) {
+                            badge.classList.add('mo-status-active');
+                            badge.innerHTML = '<i class="bi bi-egg-fried"></i> กำลังทำอาหาร';
+                        } else {
+                            badge.classList.add('mo-status-active');
+                            badge.innerHTML = '<i class="bi bi-fire"></i> กำลังดำเนินการ';
+                        }
+                    }
+
+                    const stepper = card.querySelector('.mo-stepper');
+                    if (stepper) {
+                        if (isCancelled) {
+                            stepper.style.display = 'none';
+                        } else {
+                            stepper.style.display = '';
+                            const prog = stepper.querySelector('.mo-stepper-progress');
+                            if (prog) {
+                                prog.style.width = isCompleted ? '100%' : (isCooking ? '50%' : '0%');
+                            }
+                            const items = stepper.querySelectorAll('.mo-step-item');
+                            if (items.length >= 3) {
+                                const s1Done = isCooking || isCompleted;
+                                const s2Done = isCompleted;
+
+                                items[0].className = 'mo-step-item ' + (s1Done ? 'is-done' : 'is-active');
+                                const mc0 = items[0].querySelector('.mo-step-circle');
+                                if (mc0) mc0.innerHTML = s1Done ? '<i class="bi bi-check-lg"></i>' : '<i class="bi bi-hourglass-split"></i>';
+
+                                items[1].className = 'mo-step-item ' + (s2Done ? 'is-done' : (isCooking ? 'is-active' : ''));
+                                const mc1 = items[1].querySelector('.mo-step-circle');
+                                if (mc1) mc1.innerHTML = s2Done ? '<i class="bi bi-check-lg"></i>' : '<i class="bi bi-egg-fried"></i>';
+
+                                items[2].className = 'mo-step-item ' + (isCompleted ? 'is-done' : '');
+                                const mc2 = items[2].querySelector('.mo-step-circle');
+                                if (mc2) mc2.innerHTML = '<i class="bi bi-check2-circle"></i>';
+                            }
+                        }
+                    }
+
+                    if (norm !== 'pending') {
+                        const cancelForm = card.querySelector('form input[name="action"][value="cancel_order"]')?.closest('form');
+                        if (cancelForm) cancelForm.remove();
+                    }
+                });
+            }
+
             window.addEventListener('tf:orderStatusUpdated', function (e) {
                 const ord = e && e.detail ? e.detail : null;
                 if (!ord || !ord.order_id) return;
-                const statusMap = {
-                    pending:   '⏳ รอดำเนินการ',
-                    cooking:   '🍳 กำลังทำอาหาร',
-                    completed: '✅ พร้อมรับ / เสร็จแล้ว',
-                    cancelled: '❌ ยกเลิกแล้ว'
-                };
-                const nextLabel = statusMap[String(ord.status || '').toLowerCase()];
-                if (!nextLabel) return;
-                document.querySelectorAll('[data-order-status-id="' + ord.order_id + '"]').forEach(el => {
-                    el.textContent = nextLabel;
-                });
+                applyRealtimeOrderStatusToMyOrders(Number(ord.order_id), ord.status);
             });
         });
     </script>
