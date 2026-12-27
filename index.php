@@ -1576,7 +1576,7 @@ function getTierBadge(int $rank): array {
                         </div>
 
                         <div class="d-grid gap-2">
-                            <button id="resultAddToCartBtn" type="button" onclick="addWinnerToCart()" class="btn btn-purple py-3 fs-5 fw-bold rounded-pill shadow text-white border-0 tf-rt-order-btn" style="background: linear-gradient(135deg, #7c3aed, #6d28d9); cursor: pointer;">
+                            <button id="resultAddToCartBtn" type="button" onclick="addWinnerToCart()" class="btn btn-purple py-3 fs-5 fw-bold rounded-pill shadow text-white border-0 tf-rt-order-btn" data-open-bg="linear-gradient(135deg, #7c3aed, #6d28d9)" style="background: linear-gradient(135deg, #7c3aed, #6d28d9); cursor: pointer;">
                                 <i class="bi bi-cart-plus-fill me-2"></i> เพิ่มลงตะกร้าทันที!
                             </button>
                             <button class="btn btn-outline-secondary rounded-pill py-2 fw-semibold" onclick="spinFoodRoulette()">
