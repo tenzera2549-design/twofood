@@ -1697,6 +1697,10 @@ if (!empty($_SESSION['cart'])) {
         }
 
         function showSlipModal(src, id) {
+            if (typeof window.openTwoFoodSlipViewer === 'function') {
+                window.openTwoFoodSlipViewer(src, id);
+                return;
+            }
             const imgEl = document.getElementById('modalSlipImage');
             const errEl = document.getElementById('modalSlipError');
             if (errEl) errEl.style.display = 'none';
@@ -2002,6 +2006,7 @@ if (!empty($_SESSION['cart'])) {
     <?php if ($sb_frontend_cfg['enabled']): ?>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <?php endif; ?>
+    <script src="<?= htmlspecialchars(asset_url('assets/js/slip-viewer.js')); ?>"></script>
     <script src="<?= htmlspecialchars(asset_url('assets/js/supabase-realtime.js')); ?>"></script>
     <script src="<?= htmlspecialchars(asset_url('assets/js/chat.js')); ?>"></script>
     <script src="<?= htmlspecialchars(asset_url('assets/js/customer-notifications.js')); ?>"></script>

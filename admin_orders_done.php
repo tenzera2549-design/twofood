@@ -905,8 +905,13 @@ function buildSalesUrl(array $overrides = []): string {
     </div>
 
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="<?= htmlspecialchars(asset_url('assets/js/slip-viewer.js')); ?>"></script>
     <script>
         function showSlip(src, id, name) {
+            if (typeof window.openTwoFoodSlipViewer === 'function') {
+                window.openTwoFoodSlipViewer(src, id, name);
+                return;
+            }
             document.getElementById('slipModalImg').src = src;
             document.getElementById('slipModalTitle').innerText = 'สลิปออเดอร์ #' + id + ' - คุณ' + name;
             new bootstrap.Modal(document.getElementById('slipModal')).show();

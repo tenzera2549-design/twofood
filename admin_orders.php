@@ -2525,6 +2525,10 @@ try {
 
         // Show slip modal
         function showSlip(imgSrc, orderId, name) {
+            if (typeof window.openTwoFoodSlipViewer === 'function') {
+                window.openTwoFoodSlipViewer(imgSrc, orderId, name);
+                return;
+            }
             document.getElementById('slipModalImg').src = imgSrc;
             document.getElementById('slipModalTitle').innerText = 'สลิปออเดอร์ #' + orderId + ' - คุณ' + name;
             new bootstrap.Modal(document.getElementById('slipModal')).show();
@@ -2949,6 +2953,7 @@ try {
             }, 5000);
         });
     </script>
+    <script src="<?= htmlspecialchars(asset_url('assets/js/slip-viewer.js')); ?>"></script>
     <script src="assets/js/chat.js?v=20261210"></script>
     <script src="assets/js/admin-notifications.js?v=20261210"></script>
     <script src="assets/js/admin-pickup-alerts.js?v=20261210"></script>
