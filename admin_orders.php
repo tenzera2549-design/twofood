@@ -2295,26 +2295,46 @@ try {
             }
         }
 
+        function getCsrfToken() {
+            const meta = document.querySelector('meta[name="csrf-token"]');
+            return (meta && meta.getAttribute('content')) || '<?= csrf_token(); ?>';
+        }
+
+        async function parseJsonSafe(res) {
+            const text = await res.text();
+            try {
+                return JSON.parse(text);
+            } catch (e) {
+                return { success: false, status: res.status, message: res.status === 401 || res.status === 403 ? 'Session หมดอายุ กรุณารีเฟรชหน้าเว็บแล้วลองใหม่' : 'เซิร์ฟเวอร์ตอบกลับผิดพลาด (HTTP ' + res.status + ')' };
+            }
+        }
+
         // Quick Update Status via AJAX (ติ๊กเปลี่ยนสถานะทันที)
         function quickUpdateStatus(orderId, newStatus, btnElement) {
             if (newStatus === 'cancelled' && !confirm('ยืนยันยกเลิกออเดอร์ #' + orderId + '?')) {
                 return;
             }
 
+            const token = getCsrfToken();
             const formData = new FormData();
             formData.append('ajax_update_status', '1');
             formData.append('order_id', orderId);
             formData.append('status', newStatus);
-            formData.append('csrf_token', '<?= csrf_token(); ?>');
+            formData.append('csrf_token', token);
 
             fetch('admin_orders.php', {
                 method: 'POST',
-                headers: { 'X-CSRF-Token': '<?= csrf_token(); ?>' },
+                credentials: 'same-origin',
+                headers: {
+                    'X-CSRF-Token': token,
+                    'X-Requested-With': 'XMLHttpRequest',
+                    'Accept': 'application/json'
+                },
                 body: formData
             })
-            .then(res => res.json())
+            .then(parseJsonSafe)
             .then(data => {
-                if (data.success) {
+                if (data && data.success) {
                     if (btnElement) {
                         const group = btnElement.closest('.status-ticker-group');
                         if (group) {
@@ -2400,18 +2420,24 @@ try {
             if (!title || !title.trim()) return;
             const message = prompt('ข้อความประกาศ:');
             if (!message || !message.trim()) return;
+            const token = getCsrfToken();
             const fd = new FormData();
             fd.append('action', 'create');
             fd.append('title', title.trim());
             fd.append('message', message.trim());
             fd.append('level', 'info');
-            fd.append('csrf_token', '<?= csrf_token(); ?>');
+            fd.append('csrf_token', token);
             fetch('announcements.php', {
                 method: 'POST',
-                headers: { 'X-CSRF-Token': '<?= csrf_token(); ?>' },
+                credentials: 'same-origin',
+                headers: {
+                    'X-CSRF-Token': token,
+                    'X-Requested-With': 'XMLHttpRequest',
+                    'Accept': 'application/json'
+                },
                 body: fd
             })
-            .then(r => r.json())
+            .then(parseJsonSafe)
             .then(data => {
                 if (data && data.success) {
                     alert('✅ ส่งประกาศถึงลูกค้าแบบ Real-time เรียบร้อยแล้ว');
@@ -2430,16 +2456,22 @@ try {
                 return;
             }
             btn.disabled = true;
+            const token = getCsrfToken();
             const fd = new FormData();
             fd.append('is_open', nextOpen ? '1' : '0');
-            fd.append('csrf_token', '<?= csrf_token(); ?>');
+            fd.append('csrf_token', token);
 
             fetch('store_status.php', {
                 method: 'POST',
-                headers: { 'X-CSRF-Token': '<?= csrf_token(); ?>' },
+                credentials: 'same-origin',
+                headers: {
+                    'X-CSRF-Token': token,
+                    'X-Requested-With': 'XMLHttpRequest',
+                    'Accept': 'application/json'
+                },
                 body: fd
             })
-            .then(r => r.json())
+            .then(parseJsonSafe)
             .then(data => {
                 if (data && data.success) {
                     const isOpen = !!data.is_open;
@@ -2790,6 +2822,12 @@ try {
                 if (!res.ok) return;
                 const htmlText = await res.text();
                 const doc = new DOMParser().parseFromString(htmlText, 'text/html');
+
+                const newCsrfMeta = doc.querySelector('meta[name="csrf-token"]');
+                const curCsrfMeta = document.querySelector('meta[name="csrf-token"]');
+                if (newCsrfMeta && curCsrfMeta && newCsrfMeta.getAttribute('content')) {
+                    curCsrfMeta.setAttribute('content', newCsrfMeta.getAttribute('content'));
+                }
 
                 // อัปเดตตัวเลขและแท็บสถานะ
                 const newTabs = doc.getElementById('ordersTabsBar');

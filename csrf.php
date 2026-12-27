@@ -72,6 +72,7 @@ function csrf_reject(string $message = 'Forbidden'): void {
     
     // ตรวจสอบว่าเป็นคำขอแบบ AJAX / JSON หรือไม่
     $is_ajax = (!empty($_SERVER['HTTP_X_REQUESTED_WITH']) && strtolower($_SERVER['HTTP_X_REQUESTED_WITH']) === 'xmlhttprequest')
+        || !empty($_SERVER['HTTP_X_CSRF_TOKEN'])
         || (str_contains($_SERVER['HTTP_ACCEPT'] ?? '', 'application/json'))
         || (str_starts_with(basename($_SERVER['SCRIPT_NAME'] ?? ''), 'api_'))
         || (str_starts_with(basename($_SERVER['SCRIPT_NAME'] ?? ''), 'upload_'))
