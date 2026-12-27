@@ -24,6 +24,8 @@
         seenAnnouncementIds: new Set(),
         wasDisconnected: false,
         isSyncing: false,
+        hasInitializedStoreDom: false,
+        lastStoreOpen: typeof cfg.initialStoreOpen === 'boolean' ? cfg.initialStoreOpen : true,
     };
 
     try {
@@ -149,14 +151,21 @@
         }, 9000);
     }
 
-    function applyStoreStatusToDom() {
+    function applyStoreStatusToDom(fromRealtimeEvent = false) {
         const isOpen = !!state.storeOpen;
         const msg    = state.closeMessage || 'ขณะนี้ร้านปิดให้บริการชั่วคราว กรุณากลับมาสั่งใหม่อีกครั้ง';
+        const statusChanged = state.hasInitializedStoreDom && (state.lastStoreOpen !== isOpen);
+        state.hasInitializedStoreDom = true;
+        state.lastStoreOpen = isOpen;
 
         document.querySelectorAll('.tf-rt-store-closed-banner').forEach(el => {
             el.style.display = isOpen ? 'none' : 'flex';
             const msgEl = el.querySelector('.tf-rt-store-closed-msg');
             if (msgEl) msgEl.textContent = msg;
+        });
+
+        document.querySelectorAll('.tf-rt-store-open-banner').forEach(el => {
+            el.style.display = (isOpen && (fromRealtimeEvent || statusChanged)) ? 'flex' : 'none';
         });
 
         document.querySelectorAll('.tf-rt-order-btn').forEach(btn => {
@@ -166,11 +175,12 @@
                 btn.style.background = '';
                 btn.style.color = '';
                 btn.style.cursor = 'pointer';
-                if (btn.dataset.openHtml) {
-                    btn.innerHTML = btn.dataset.openHtml;
-                }
+                const openHtml = btn.dataset.openHtml || (btn.classList.contains('mobile-add-btn')
+                    ? '<i class="bi bi-cart-plus-fill"></i> สั่งซื้อ'
+                    : '<i class="bi bi-cart-plus-fill"></i> เพิ่มลงตะกร้า');
+                btn.innerHTML = openHtml;
             } else {
-                if (!btn.dataset.openHtml) {
+                if (!btn.dataset.openHtml && !btn.hasAttribute('disabled')) {
                     btn.dataset.openHtml = btn.innerHTML;
                 }
                 btn.setAttribute('disabled', 'disabled');
@@ -178,12 +188,23 @@
                 btn.style.background = '#cbd5e1';
                 btn.style.color = '#64748b';
                 btn.style.cursor = 'not-allowed';
-                btn.innerHTML = '<i class="bi bi-lock-fill me-1"></i> ร้านปิดชั่วคราว';
+                btn.innerHTML = btn.classList.contains('mobile-add-btn')
+                    ? '<i class="bi bi-lock-fill"></i> ร้านปิด'
+                    : '<i class="bi bi-lock-fill"></i> ร้านปิดชั่วคราว';
             }
         });
 
+        if (fromRealtimeEvent && statusChanged) {
+            showAnnouncementToast({
+                id: 'store_' + Date.now(),
+                title: isOpen ? 'ร้านเปิดให้บริการแล้ว' : 'ขณะนี้ร้านปิดให้บริการชั่วคราว',
+                message: isOpen ? 'สามารถเลือกเมนูและสั่งอาหารได้ตามปกติครับ' : msg,
+                level: isOpen ? 'promo' : 'urgent',
+            });
+        }
+
         window.dispatchEvent(new CustomEvent('tf:realtimeStoreUpdated', {
-            detail: { is_open: isOpen, close_message: msg }
+            detail: { is_open: isOpen, close_message: msg, status_changed: statusChanged }
         }));
     }
 
@@ -196,7 +217,7 @@
         } else if (row.setting_key === 'store_close_message' && String(row.setting_value || '').trim() !== '') {
             state.closeMessage = String(row.setting_value).trim();
         }
-        applyStoreStatusToDom();
+        applyStoreStatusToDom(true);
     }
 
     function handleFoodChange(payload) {
@@ -243,7 +264,7 @@
                 if (data.store.close_message) {
                     state.closeMessage = data.store.close_message;
                 }
-                applyStoreStatusToDom();
+                applyStoreStatusToDom(true);
             }
 
             if (Array.isArray(data.foods)) {
@@ -347,7 +368,7 @@
     window.addEventListener('beforeunload', cleanupChannel);
 
     document.addEventListener('DOMContentLoaded', () => {
-        applyStoreStatusToDom();
+        applyStoreStatusToDom(false);
         startRealtimeSubscription();
     });
 
