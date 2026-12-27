@@ -169,11 +169,14 @@
         });
 
         document.querySelectorAll('.tf-rt-order-btn').forEach(btn => {
+            if (!btn.dataset.openBg && btn.style.background && !btn.hasAttribute('disabled')) {
+                btn.dataset.openBg = btn.style.background;
+            }
             if (isOpen) {
                 btn.removeAttribute('disabled');
                 btn.classList.remove('btn-disabled');
-                btn.style.background = '';
-                btn.style.color = '';
+                btn.style.background = btn.dataset.openBg || '';
+                btn.style.color = btn.dataset.openBg ? '#ffffff' : '';
                 btn.style.cursor = 'pointer';
                 const openHtml = btn.dataset.openHtml || (btn.classList.contains('mobile-add-btn')
                     ? '<i class="bi bi-cart-plus-fill"></i> สั่งซื้อ'
