@@ -1061,7 +1061,7 @@ function getTierBadge(int $rank): array {
                     </div>
                 </div>
                 <div class="dt-hero-banner mb-4">
-                    <div style="max-width: 65%;">
+                    <div style="max-width: 100%;">
                         <div class="badge bg-warning text-dark fw-bold px-3 py-1 rounded-pill mb-2" style="font-size: 0.78rem;">
                             ✨ อร่อยง่ายๆ แค่ปลายนิ้ว
                         </div>
@@ -1072,10 +1072,6 @@ function getTierBadge(int $rank): array {
                             <span><i class="bi bi-shield-check text-warning me-1"></i> เมนูหลากหลาย</span>
                             <span><i class="bi bi-coin text-warning me-1"></i> ราคาย่อมเยา</span>
                         </div>
-                    </div>
-                    <div class="text-center position-relative" style="z-index: 2;">
-                        <img src="https://images.unsplash.com/photo-1546069901-ba9599a7e63c?q=80&w=300&auto=format&fit=crop" 
-                             alt="TwoFood Special" class="rounded-4 shadow-lg" style="width: 120px; height: 120px; object-fit: cover; border: 3px solid rgba(255,255,255,0.3);">
                     </div>
                 </div>
 
@@ -1330,10 +1326,7 @@ function getTierBadge(int $rank): array {
                         เมนูแนะนำสำหรับวันนี้
                     </div>
                     <h6 class="fw-bold mb-1">อร่อย คุ้มค่า ต้องลอง!</h6>
-                    <p class="small text-white-50 mb-2" style="font-size: 0.75rem;">คัดสรรวัตถุดิบสดใหม่ ปรุงร้อนพร้อมเสิร์ฟ</p>
-                    <div class="text-end">
-                        <img src="https://images.unsplash.com/photo-1546069901-ba9599a7e63c?q=80&w=300&auto=format&fit=crop" class="rounded-3 shadow" style="width: 80px; height: 60px; object-fit: cover;">
-                    </div>
+                    <p class="small text-white-50 mb-0" style="font-size: 0.75rem;">คัดสรรวัตถุดิบสดใหม่ ปรุงร้อนพร้อมเสิร์ฟ</p>
                 </div>
             </aside>
         </div>
