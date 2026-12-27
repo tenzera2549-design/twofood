@@ -1053,6 +1053,13 @@ function getTierBadge(int $rank): array {
                         <div class="small tf-rt-store-closed-msg"><?= htmlspecialchars($store_close_msg); ?></div>
                     </div>
                 </div>
+                <div class="alert alert-success border-0 rounded-4 shadow-sm align-items-center gap-3 mb-3 p-3 tf-rt-store-open-banner" style="display:none; background:#ecfdf5; border:1.5px solid #a7f3d0 !important; color:#065f46;">
+                    <i class="bi bi-shop fs-3 text-success"></i>
+                    <div>
+                        <div class="fw-bold">🟢 ร้านเปิดให้บริการแล้ว</div>
+                        <div class="small">สามารถเลือกเมนูและสั่งอาหารได้ตามปกติครับ</div>
+                    </div>
+                </div>
                 <div class="dt-hero-banner mb-4">
                     <div style="max-width: 65%;">
                         <div class="badge bg-warning text-dark fw-bold px-3 py-1 rounded-pill mb-2" style="font-size: 0.78rem;">
@@ -1150,15 +1157,19 @@ function getTierBadge(int $rank): array {
                                             <?php endif; ?>
                                         </div>
 
-                                        <?php if ($is_store_open): ?>
-                                        <a href="cart_add.php?id=<?= $food['food_id']; ?>" onclick="event.preventDefault(); handleAddToCartClick(<?= $food['food_id']; ?>, '<?= htmlspecialchars(addslashes($food['food_name']), ENT_QUOTES) ?>', <?= (float)$food['price'] ?>);" class="dt-add-cart-btn mt-auto tf-rt-order-btn">
-                                            <i class="bi bi-cart-plus-fill"></i> เพิ่มลงตะกร้า
-                                        </a>
-                                        <?php else: ?>
-                                        <button type="button" class="dt-add-cart-btn mt-auto tf-rt-order-btn" disabled style="background:#cbd5e1; color:#64748b; cursor:not-allowed;">
-                                            <i class="bi bi-lock-fill"></i> ร้านปิดชั่วคราว
+                                        <button type="button"
+                                                class="dt-add-cart-btn mt-auto tf-rt-order-btn"
+                                                data-food-id="<?= (int)$food['food_id']; ?>"
+                                                data-food-name="<?= htmlspecialchars($food['food_name'], ENT_QUOTES); ?>"
+                                                data-food-price="<?= (float)$food['price']; ?>"
+                                                onclick="handleOrderButtonClick(this)"
+                                                <?= !$is_store_open ? 'disabled style="background:#cbd5e1; color:#64748b; cursor:not-allowed;"' : '' ?>>
+                                            <?php if ($is_store_open): ?>
+                                                <i class="bi bi-cart-plus-fill"></i> เพิ่มลงตะกร้า
+                                            <?php else: ?>
+                                                <i class="bi bi-lock-fill"></i> ร้านปิดชั่วคราว
+                                            <?php endif; ?>
                                         </button>
-                                        <?php endif; ?>
                                     </div>
                                 </div>
                             </div>
@@ -1386,6 +1397,13 @@ function getTierBadge(int $rank): array {
                     <div class="small tf-rt-store-closed-msg"><?= htmlspecialchars($store_close_msg); ?></div>
                 </div>
             </div>
+            <div class="alert alert-success border-0 rounded-4 shadow-sm align-items-center gap-2 mb-2 p-2.5 tf-rt-store-open-banner" style="display:none; background:#ecfdf5; border:1.5px solid #a7f3d0 !important; color:#065f46; font-size:0.82rem;">
+                <i class="bi bi-shop fs-5 text-success flex-shrink-0"></i>
+                <div>
+                    <div class="fw-bold">🟢 ร้านเปิดให้บริการแล้ว</div>
+                    <div class="small">สามารถสั่งอาหารได้ตามปกติครับ</div>
+                </div>
+            </div>
             <div class="card border-0 rounded-4 shadow-sm p-3 text-white" style="background: linear-gradient(135deg, #4c1d95 0%, #6d28d9 50%, #7c3aed 100%);">
                 <div class="d-flex align-items-center justify-content-between mb-2">
                     <span class="badge bg-warning text-dark fw-bold rounded-pill px-2 py-1" style="font-size: 0.7rem;">🔥 พร้อมเสิร์ฟสดใหม่</span>
@@ -1470,15 +1488,19 @@ function getTierBadge(int $rank): array {
                                             <?= number_format($food['original_price'], 2); ?> ฿
                                         </div>
                                     <?php endif; ?>
-                                    <?php if ($is_store_open): ?>
-                                    <a href="cart_add.php?id=<?= $food['food_id']; ?>" onclick="event.preventDefault(); handleAddToCartClick(<?= $food['food_id']; ?>, '<?= htmlspecialchars(addslashes($food['food_name']), ENT_QUOTES) ?>', <?= (float)$food['price'] ?>);" class="mobile-add-btn mt-2 tf-rt-order-btn">
-                                        <i class="bi bi-cart-plus-fill"></i> สั่งซื้อ
-                                    </a>
-                                    <?php else: ?>
-                                    <button type="button" class="mobile-add-btn mt-2 tf-rt-order-btn" disabled style="background:#cbd5e1; color:#64748b; cursor:not-allowed;">
-                                        <i class="bi bi-lock-fill"></i> ร้านปิด
+                                    <button type="button"
+                                            class="mobile-add-btn mt-2 tf-rt-order-btn"
+                                            data-food-id="<?= (int)$food['food_id']; ?>"
+                                            data-food-name="<?= htmlspecialchars($food['food_name'], ENT_QUOTES); ?>"
+                                            data-food-price="<?= (float)$food['price']; ?>"
+                                            onclick="handleOrderButtonClick(this)"
+                                            <?= !$is_store_open ? 'disabled style="background:#cbd5e1; color:#64748b; cursor:not-allowed;"' : '' ?>>
+                                        <?php if ($is_store_open): ?>
+                                            <i class="bi bi-cart-plus-fill"></i> สั่งซื้อ
+                                        <?php else: ?>
+                                            <i class="bi bi-lock-fill"></i> ร้านปิด
+                                        <?php endif; ?>
                                     </button>
-                                    <?php endif; ?>
                                 </div>
                             </div>
                         </div>
@@ -1872,7 +1894,25 @@ function getTierBadge(int $rank): array {
             noteInput.focus();
         }
 
+        function handleOrderButtonClick(btn) {
+            if (!btn) return;
+            if (window.TwoFoodRealtime && window.TwoFoodRealtime.state && !window.TwoFoodRealtime.state.storeOpen) {
+                alert(window.TwoFoodRealtime.state.closeMessage || 'ขณะนี้ร้านปิดให้บริการชั่วคราว');
+                return;
+            }
+            const fid = parseInt(btn.getAttribute('data-food-id') || '0', 10);
+            const fname = btn.getAttribute('data-food-name') || '';
+            const fprice = parseFloat(btn.getAttribute('data-food-price') || '0');
+            if (fid > 0) {
+                handleAddToCartClick(fid, fname, fprice);
+            }
+        }
+
         function handleAddToCartClick(foodId, foodName, basePrice) {
+            if (window.TwoFoodRealtime && window.TwoFoodRealtime.state && !window.TwoFoodRealtime.state.storeOpen) {
+                alert(window.TwoFoodRealtime.state.closeMessage || 'ขณะนี้ร้านปิดให้บริการชั่วคราว');
+                return;
+            }
             const availableAddons = ALL_ACTIVE_ADDONS.filter(a => a.menu_id === null || a.menu_id === '' || a.menu_id === undefined || parseInt(a.menu_id, 10) === parseInt(foodId, 10));
 
             currentAddonFood = { id: foodId, name: foodName, basePrice: parseFloat(basePrice) };
@@ -2172,12 +2212,10 @@ function getTierBadge(int $rank): array {
             }
 
             let actionHtml = '';
-            if (!storeOpen) {
-                actionHtml = `<button type="button" class="dt-add-cart-btn mt-auto tf-rt-order-btn" disabled style="background:#cbd5e1; color:#64748b; cursor:not-allowed;"><i class="bi bi-lock-fill"></i> ร้านปิดชั่วคราว</button>`;
-            } else if (!isAvail) {
+            if (!isAvail) {
                 actionHtml = `<button type="button" class="dt-add-cart-btn mt-auto" disabled style="background:#e2e8f0; color:#64748b; cursor:not-allowed;"><i class="bi bi-slash-circle"></i> สินค้าหมด</button>`;
             } else {
-                actionHtml = `<a href="cart_add.php?id=${fid}" class="dt-add-cart-btn mt-auto tf-rt-order-btn"><i class="bi bi-cart-plus-fill"></i> เพิ่มลงตะกร้า</a>`;
+                actionHtml = `<button type="button" class="dt-add-cart-btn mt-auto tf-rt-order-btn" data-food-id="${fid}" data-food-name="${escapeHtml(fname)}" data-food-price="${price}" ${!storeOpen ? 'disabled style="background:#cbd5e1; color:#64748b; cursor:not-allowed;"' : ''}>${storeOpen ? '<i class="bi bi-cart-plus-fill"></i> เพิ่มลงตะกร้า' : '<i class="bi bi-lock-fill"></i> ร้านปิดชั่วคราว'}</button>`;
             }
 
             col.innerHTML = `
@@ -2199,12 +2237,9 @@ function getTierBadge(int $rank): array {
                 </div>
             `;
 
-            const addLink = col.querySelector('a.dt-add-cart-btn');
-            if (addLink) {
-                addLink.addEventListener('click', (e) => {
-                    e.preventDefault();
-                    handleAddToCartClick(fid, fname, price);
-                });
+            const addBtn = col.querySelector('.tf-rt-order-btn');
+            if (addBtn) {
+                addBtn.addEventListener('click', () => handleOrderButtonClick(addBtn));
             }
             return col;
         }
@@ -2234,12 +2269,10 @@ function getTierBadge(int $rank): array {
             }
 
             let actionHtml = '';
-            if (!storeOpen) {
-                actionHtml = `<button type="button" class="mobile-add-btn mt-2 tf-rt-order-btn" disabled style="background:#cbd5e1; color:#64748b; cursor:not-allowed;"><i class="bi bi-lock-fill"></i> ร้านปิด</button>`;
-            } else if (!isAvail) {
+            if (!isAvail) {
                 actionHtml = `<button type="button" class="mobile-add-btn mt-2" disabled style="background:#e2e8f0; color:#64748b; cursor:not-allowed;"><i class="bi bi-slash-circle"></i> หมด</button>`;
             } else {
-                actionHtml = `<a href="cart_add.php?id=${fid}" class="mobile-add-btn mt-2 tf-rt-order-btn"><i class="bi bi-cart-plus-fill"></i> สั่งซื้อ</a>`;
+                actionHtml = `<button type="button" class="mobile-add-btn mt-2 tf-rt-order-btn" data-food-id="${fid}" data-food-name="${escapeHtml(fname)}" data-food-price="${price}" ${!storeOpen ? 'disabled style="background:#cbd5e1; color:#64748b; cursor:not-allowed;"' : ''}>${storeOpen ? '<i class="bi bi-cart-plus-fill"></i> สั่งซื้อ' : '<i class="bi bi-lock-fill"></i> ร้านปิด'}</button>`;
             }
 
             col.innerHTML = `
@@ -2257,12 +2290,9 @@ function getTierBadge(int $rank): array {
                 </div>
             `;
 
-            const addLink = col.querySelector('a.mobile-add-cart-btn, a.mobile-add-btn');
-            if (addLink) {
-                addLink.addEventListener('click', (e) => {
-                    e.preventDefault();
-                    handleAddToCartClick(fid, fname, price);
-                });
+            const addBtn = col.querySelector('.tf-rt-order-btn');
+            if (addBtn) {
+                addBtn.addEventListener('click', () => handleOrderButtonClick(addBtn));
             }
             return col;
         }

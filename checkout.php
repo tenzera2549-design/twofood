@@ -1893,6 +1893,12 @@ $server_timestamp    = $server_now_bkk->getTimestamp();
                         </div>
 
                         <!-- Big Submit Button -->
+                        <div class="alert alert-danger rounded-3 p-2.5 small fw-semibold mb-2 tf-rt-store-closed-banner" style="display:<?= !$is_store_open ? 'flex' : 'none' ?>; align-items:center; gap:8px;">
+                            <span>🔴</span><span class="tf-rt-store-closed-msg"><?= htmlspecialchars($store_close_msg); ?></span>
+                        </div>
+                        <div class="alert alert-success rounded-3 p-2.5 small fw-semibold mb-2 tf-rt-store-open-banner" style="display:none; align-items:center; gap:8px;">
+                            <span>🟢 ร้านเปิดให้บริการแล้ว สามารถกดยืนยันสั่งซื้อได้</span>
+                        </div>
                         <?php if ($has_unavailable): ?>
                             <button type="button" class="btn btn-secondary w-100 py-3 rounded-4 fw-bold fs-5 shadow-sm mt-auto" disabled style="cursor:not-allowed; opacity:0.75;">
                                 <i class="bi bi-slash-circle me-2"></i> มีสินค้าปิดขายในตะกร้า (ไม่สามารถสั่งได้)
@@ -2303,6 +2309,12 @@ $server_timestamp    = $server_now_bkk->getTimestamp();
                     </div>
 
                     <!-- 6. Confirm Order Submit Button -->
+                    <div class="alert alert-danger rounded-3 p-2 small fw-semibold mb-2 tf-rt-store-closed-banner" style="display:<?= !$is_store_open ? 'flex' : 'none' ?>; align-items:center; gap:6px; font-size:0.78rem;">
+                        <span>🔴</span><span class="tf-rt-store-closed-msg"><?= htmlspecialchars($store_close_msg); ?></span>
+                    </div>
+                    <div class="alert alert-success rounded-3 p-2 small fw-semibold mb-2 tf-rt-store-open-banner" style="display:none; align-items:center; gap:6px; font-size:0.78rem;">
+                        <span>🟢 ร้านเปิดให้บริการแล้ว</span>
+                    </div>
                     <?php if ($has_unavailable): ?>
                         <button type="button" class="mb-confirm-btn" disabled style="background:#94a3b8 !important; box-shadow:none !important; cursor:not-allowed !important; opacity:0.8;">
                             <i class="bi bi-slash-circle fs-5"></i> มีสินค้าปิดขายในตะกร้า
@@ -3211,12 +3223,19 @@ $server_timestamp    = $server_now_bkk->getTimestamp();
                 if (!isOpen) {
                     btn.disabled = true;
                     btn.innerHTML = '<i class="bi bi-lock-fill me-1"></i> ร้านปิดให้บริการชั่วคราว';
-                } else if (btn.disabled && btn.textContent.includes('ร้านปิด')) {
+                } else {
                     btn.disabled = false;
-                    btn.innerHTML = '<i class="bi bi-check-circle-fill me-1"></i> ยืนยันการสั่งซื้อ';
+                    btn.innerHTML = '<i class="bi bi-shield-check me-2"></i> ยืนยันสลิป &amp; สั่งซื้อ';
                 }
             });
         });
+
+        document.addEventListener('submit', function (e) {
+            if (window.TwoFoodRealtime && window.TwoFoodRealtime.state && !window.TwoFoodRealtime.state.storeOpen) {
+                e.preventDefault();
+                alert(window.TwoFoodRealtime.state.closeMessage || 'ขณะนี้ร้านปิดให้บริการชั่วคราว');
+            }
+        }, true);
     </script>
     <?php $sb_frontend_cfg = supabase_frontend_config(); ?>
     <script>
