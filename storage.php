@@ -97,6 +97,28 @@ if (!function_exists('storage_is_configured')) {
     }
 }
 
+if (!function_exists('supabase_frontend_config')) {
+    /**
+     * คืนค่า config สำหรับ Supabase Realtime ฝั่ง Frontend (ห้ามส่ง Service Role Key เด็ดขาด)
+     * @return array{enabled: bool, url: string, anonKey: string}
+     */
+    function supabase_frontend_config(): array {
+        $url = storage_supabase_url();
+        $anonKey = storage_env('SUPABASE_ANON_KEY', '');
+        if ($anonKey === '') {
+            $anonKey = storage_env('SUPABASE_PUBLISHABLE_KEY', '');
+        }
+        if ($anonKey === '' || str_starts_with($anonKey, 'YOUR_SUPABASE_')) {
+            $anonKey = '';
+        }
+        return [
+            'enabled' => ($url !== '' && $anonKey !== ''),
+            'url'     => $url,
+            'anonKey' => $anonKey,
+        ];
+    }
+}
+
 if (!function_exists('storage_encode_path')) {
     function storage_encode_path(string $objectPath): string {
         $parts = array_filter(explode('/', ltrim($objectPath, '/')), fn($p) => $p !== '' && $p !== '.' && $p !== '..');

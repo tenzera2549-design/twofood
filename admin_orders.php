@@ -1789,6 +1789,9 @@ try {
                             <i class="bi <?= $is_store_open ? 'bi-shop' : 'bi-shop-window' ?>"></i>
                             <span><?= $is_store_open ? '🟢 ร้านเปิดอยู่ (กดปิดร้าน)' : '🔴 ร้านปิดอยู่ (กดเปิดร้าน)' ?></span>
                         </button>
+                        <button type="button" class="btn btn-outline-primary btn-sm fw-bold rounded-pill px-3 shadow-sm d-flex align-items-center gap-1" onclick="sendRealtimeAnnouncementPrompt()">
+                            <i class="bi bi-megaphone-fill"></i> 📢 ส่งประกาศ
+                        </button>
                         <button type="button" class="btn btn-warning btn-sm fw-bold rounded-pill px-3 shadow-sm d-flex align-items-center gap-1" data-bs-toggle="modal" data-bs-target="#todayMenuModal">
                             <i class="bi bi-card-checklist fs-6"></i> 🍱 ติ๊กเลือกเมนูขายวันนี้
                         </button>
@@ -2390,6 +2393,33 @@ try {
                 console.error("AJAX Update error:", err);
                 alert("ไม่สามารถเชื่อมต่อระบบได้");
             });
+        }
+
+        function sendRealtimeAnnouncementPrompt() {
+            const title = prompt('หัวข้อประกาศถึงลูกค้า (เช่น แจ้งโปรโมชั่น / แจ้งคิวอาหาร):', '📢 ประกาศจากร้าน TwoFood');
+            if (!title || !title.trim()) return;
+            const message = prompt('ข้อความประกาศ:');
+            if (!message || !message.trim()) return;
+            const fd = new FormData();
+            fd.append('action', 'create');
+            fd.append('title', title.trim());
+            fd.append('message', message.trim());
+            fd.append('level', 'info');
+            fd.append('csrf_token', '<?= csrf_token(); ?>');
+            fetch('announcements.php', {
+                method: 'POST',
+                headers: { 'X-CSRF-Token': '<?= csrf_token(); ?>' },
+                body: fd
+            })
+            .then(r => r.json())
+            .then(data => {
+                if (data && data.success) {
+                    alert('✅ ส่งประกาศถึงลูกค้าแบบ Real-time เรียบร้อยแล้ว');
+                } else {
+                    alert((data && data.message) || 'ไม่สามารถส่งประกาศได้');
+                }
+            })
+            .catch(() => alert('ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้'));
         }
 
         function toggleStoreOpenStatus(btn) {

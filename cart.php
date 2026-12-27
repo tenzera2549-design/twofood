@@ -1684,25 +1684,39 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     });
 
-    // Real-time Watcher: อัปเดตตะกร้าสินค้าอัตโนมัติเมื่อแอดมินปิด/เปิดเมนู
-    let cartMenuHash = null;
-    setInterval(function () {
-        fetch('api_check_menu_status.php', { cache: 'no-store' })
-            .then(function (r) { return r.json(); })
-            .then(function (data) {
-                if (!data || !data.success) return;
-                if (cartMenuHash === null) {
-                    cartMenuHash = data.version_hash;
-                    return;
-                }
-                if (cartMenuHash !== data.version_hash) {
+<?php
+$sb_frontend_cfg = supabase_frontend_config();
+?>
+<script>
+    window.TWOFOOD_REALTIME_CONFIG = <?= json_encode([
+        'enabled'             => $sb_frontend_cfg['enabled'],
+        'url'                 => $sb_frontend_cfg['url'],
+        'anonKey'             => $sb_frontend_cfg['anonKey'],
+        'foodImgBase'         => get_food_image_base_url(),
+        'placeholderImg'      => FOOD_IMAGE_PLACEHOLDER,
+        'initialStoreOpen'    => $is_store_open,
+        'initialCloseMessage' => $store_close_msg,
+    ], JSON_UNESCAPED_UNICODE); ?>;
+    window.addEventListener('tf:realtimeStoreUpdated', function (e) {
+        if (e && e.detail && e.detail.is_open !== undefined) {
+            // อัปเดตหน้าตะกร้าเมื่อร้านเปิด/ปิดทันทีโดยไม่วนลูป
+            const isOpen = !!e.detail.is_open;
+            document.querySelectorAll('.checkout-btn, .m-checkout-btn').forEach(btn => {
+                if (!isOpen) {
+                    btn.classList.add('btn-disabled');
+                    btn.setAttribute('href', 'javascript:void(0);');
+                    btn.innerHTML = '<i class="bi bi-lock-fill me-1"></i> ร้านปิดให้บริการชั่วคราว';
+                } else if (btn.classList.contains('btn-disabled') && btn.textContent.includes('ร้านปิด')) {
                     window.location.reload();
                 }
-            })
-            .catch(function () {});
-    }, 3000);
-});
+            });
+        }
+    });
 </script>
+<?php if ($sb_frontend_cfg['enabled']): ?>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<?php endif; ?>
+<script src="<?= htmlspecialchars(asset_url('assets/js/supabase-realtime.js')); ?>"></script>
 <script src="assets/js/chat.js"></script>
 </body>
 </html>

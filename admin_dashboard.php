@@ -1332,8 +1332,14 @@ function getTierInfo(int $rank): array {
                             <p class="adm-d-subtitle">สรุปข้อมูลยอดขาย ออเดอร์ และสถิติที่สำคัญของร้าน TwoFood</p>
                         </div>
                     </div>
-                    <!-- Store Open/Close & Date filter form (desktop) -->
+                    <!-- Store Open/Close, Broadcast & Date filter form (desktop) -->
                     <div class="d-flex align-items-center gap-2 flex-wrap">
+                        <button type="button"
+                                onclick="sendAdminAnnouncementPrompt()"
+                                class="btn btn-outline-primary fw-bold rounded-pill px-3 py-2 shadow-sm d-flex align-items-center gap-2">
+                            <i class="bi bi-megaphone-fill"></i>
+                            <span>📢 ส่งประกาศลูกค้า</span>
+                        </button>
                         <button type="button"
                                 id="adminStoreToggleBtn"
                                 data-is-open="<?= $is_store_open ? '1' : '0' ?>"
@@ -2192,6 +2198,33 @@ function getTierInfo(int $rank): array {
     </script>
     <script src="assets/js/chat.js"></script>
     <script>
+        function sendAdminAnnouncementPrompt() {
+            const title = prompt('หัวข้อประกาศถึงลูกค้า:', '📢 ประกาศจากร้าน TwoFood');
+            if (!title || !title.trim()) return;
+            const message = prompt('ข้อความประกาศ:');
+            if (!message || !message.trim()) return;
+            const fd = new FormData();
+            fd.append('action', 'create');
+            fd.append('title', title.trim());
+            fd.append('message', message.trim());
+            fd.append('level', 'info');
+            fd.append('csrf_token', '<?= csrf_token(); ?>');
+            fetch('announcements.php', {
+                method: 'POST',
+                headers: { 'X-CSRF-Token': '<?= csrf_token(); ?>' },
+                body: fd
+            })
+            .then(r => r.json())
+            .then(data => {
+                if (data && data.success) {
+                    alert('✅ ส่งประกาศถึงลูกค้าแบบ Real-time เรียบร้อยแล้ว');
+                } else {
+                    alert((data && data.message) || 'ไม่สามารถส่งประกาศได้');
+                }
+            })
+            .catch(() => alert('ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้'));
+        }
+
         function toggleAdminStoreStatus(btn) {
             if (!btn) return;
             const currentlyOpen = btn.getAttribute('data-is-open') === '1';

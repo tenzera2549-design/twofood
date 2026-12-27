@@ -23,7 +23,7 @@ session_write_close();
 require_once 'condb.php';
 
 try {
-    // ดึงรายการออเดอร์ของลูกค้าที่ล็อกอินอยู่
+    // ดึงรายการออเดอร์ของลูกค้าที่ล็อกอินอยู่ พร้อมเวลาอัปเดตแต่ละขั้นตอน
     $stmt = $conn->prepare("
         SELECT 
             o.order_id,
@@ -31,12 +31,17 @@ try {
             o.status,
             o.pickup_time,
             o.created_at,
+            ose.ordered_at,
+            ose.cooking_at,
+            ose.completed_at,
+            ose.updated_at,
             STRING_AGG(CONCAT(f.food_name, ' x', od.quantity), ', ') AS item_summary
         FROM orders o
         JOIN order_details od ON o.order_id = od.order_id
         JOIN foods f ON od.food_id = f.food_id
+        LEFT JOIN public.order_status_events ose ON o.order_id = ose.order_id
         WHERE o.user_id = ?
-        GROUP BY o.order_id, o.total_amount, o.status, o.pickup_time, o.created_at
+        GROUP BY o.order_id, o.total_amount, o.status, o.pickup_time, o.created_at, ose.ordered_at, ose.cooking_at, ose.completed_at, ose.updated_at
         ORDER BY o.order_id DESC
     ");
     $stmt->execute([$user_id]);

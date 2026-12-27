@@ -173,6 +173,7 @@ if (!empty($_SESSION['cart'])) {
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
     <meta name="csrf-token" content="<?= htmlspecialchars(csrf_token()) ?>">
     <meta name="tf-logged-in" content="<?= isset($_SESSION['user_id']) ? '1' : '0' ?>">
+    <meta name="tf-user-id" content="<?= (int)($_SESSION['user_id'] ?? 0) ?>">
     <title>ติดตามออเดอร์ของฉัน - TwoFood</title>
     <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700;800&family=Kanit:wght@400;600;700&display=swap" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
@@ -1870,6 +1871,21 @@ if (!empty($_SESSION['cart'])) {
             });
         });
     </script>
+    <?php
+    $sb_frontend_cfg = supabase_frontend_config();
+    ?>
+    <script>
+        window.TWOFOOD_REALTIME_CONFIG = <?= json_encode([
+            'enabled' => $sb_frontend_cfg['enabled'],
+            'url'     => $sb_frontend_cfg['url'],
+            'anonKey' => $sb_frontend_cfg['anonKey'],
+            'userId'  => (int)($_SESSION['user_id'] ?? 0),
+        ], JSON_UNESCAPED_UNICODE); ?>;
+    </script>
+    <?php if ($sb_frontend_cfg['enabled']): ?>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <?php endif; ?>
+    <script src="<?= htmlspecialchars(asset_url('assets/js/supabase-realtime.js')); ?>"></script>
     <script src="<?= htmlspecialchars(asset_url('assets/js/chat.js')); ?>"></script>
     <script src="<?= htmlspecialchars(asset_url('assets/js/customer-notifications.js')); ?>"></script>
 </body>

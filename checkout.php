@@ -755,6 +755,8 @@ $server_timestamp    = $server_now_bkk->getTimestamp();
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="tf-logged-in" content="<?= isset($_SESSION['user_id']) ? '1' : '0' ?>">
+    <meta name="tf-user-id" content="<?= (int)($_SESSION['user_id'] ?? 0) ?>">
     <title>ชำระเงินและยืนยันการสั่งซื้อ - TwoFood</title>
     <!-- Google Fonts -->
     <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700;800&family=Kanit:wght@400;600;700&display=swap" rel="stylesheet">
@@ -3200,24 +3202,38 @@ $server_timestamp    = $server_now_bkk->getTimestamp();
             });
         });
 
-        // Real-time Watcher: ตรวจจับกรณีแอดมินปิดเมนูขณะที่ลูกค้ากำลังเปิดหน้าชำระเงิน
-        let checkoutMenuHash = null;
-        setInterval(function () {
-            fetch('api_check_menu_status.php', { cache: 'no-store' })
-                .then(function (r) { return r.json(); })
-                .then(function (data) {
-                    if (!data || !data.success) return;
-                    if (checkoutMenuHash === null) {
-                        checkoutMenuHash = data.version_hash;
-                        return;
-                    }
-                    if (checkoutMenuHash !== data.version_hash) {
-                        window.location.reload();
-                    }
-                })
-                .catch(function () {});
-        }, 3000);
+        window.addEventListener('tf:realtimeStoreUpdated', function (e) {
+            if (!e || !e.detail) return;
+            const isOpen = !!e.detail.is_open;
+            ['submitBtn', 'submitBtn_dt'].forEach(id => {
+                const btn = document.getElementById(id);
+                if (!btn) return;
+                if (!isOpen) {
+                    btn.disabled = true;
+                    btn.innerHTML = '<i class="bi bi-lock-fill me-1"></i> ร้านปิดให้บริการชั่วคราว';
+                } else if (btn.disabled && btn.textContent.includes('ร้านปิด')) {
+                    btn.disabled = false;
+                    btn.innerHTML = '<i class="bi bi-check-circle-fill me-1"></i> ยืนยันการสั่งซื้อ';
+                }
+            });
+        });
     </script>
-    <script src="assets/js/customer-notifications.js"></script>
+    <?php $sb_frontend_cfg = supabase_frontend_config(); ?>
+    <script>
+        window.TWOFOOD_REALTIME_CONFIG = <?= json_encode([
+            'enabled'             => $sb_frontend_cfg['enabled'],
+            'url'                 => $sb_frontend_cfg['url'],
+            'anonKey'             => $sb_frontend_cfg['anonKey'],
+            'foodImgBase'         => get_food_image_base_url(),
+            'placeholderImg'      => FOOD_IMAGE_PLACEHOLDER,
+            'initialStoreOpen'    => $is_store_open,
+            'initialCloseMessage' => $store_close_msg,
+        ], JSON_UNESCAPED_UNICODE); ?>;
+    </script>
+    <?php if ($sb_frontend_cfg['enabled']): ?>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <?php endif; ?>
+    <script src="<?= htmlspecialchars(asset_url('assets/js/supabase-realtime.js')); ?>"></script>
+    <script src="<?= htmlspecialchars(asset_url('assets/js/customer-notifications.js')); ?>"></script>
 </body>
 </html>

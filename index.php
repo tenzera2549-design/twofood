@@ -7,10 +7,13 @@ require_once 'condb.php';
 require_once 'csrf.php';
 require_once __DIR__ . '/storage.php';
 require_once __DIR__ . '/store_status.php';
+require_once __DIR__ . '/announcements.php';
 
 $store_status_info = get_store_status($conn);
 $is_store_open = (bool)$store_status_info['is_open'];
 $store_close_msg = (string)$store_status_info['close_message'];
+$initial_announcements = get_active_announcements($conn, 10);
+$sb_frontend_cfg = supabase_frontend_config();
 
 // DDL (ALTER TABLE / CREATE TABLE) ย้ายไปอยู่ใน migrations/001_schema_baseline.sql แล้ว — รันใน Supabase ครั้งเดียว
 if (!empty($_SESSION['user_id'])) {
@@ -186,6 +189,7 @@ function getTierBadge(int $rank): array {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="tf-logged-in" content="<?= isset($_SESSION['user_id']) ? '1' : '0' ?>">
+    <meta name="tf-user-id" content="<?= (int)($_SESSION['user_id'] ?? 0) ?>">
     <meta name="csrf-token" content="<?= htmlspecialchars(csrf_token()) ?>">
     <title>TwoFood - สั่งอาหารออนไลน์ อร่อย สดใหม่ ส่งตรงถึงคุณ</title>
     
@@ -1042,15 +1046,13 @@ function getTierBadge(int $rank): array {
             <!-- CENTER COLUMN: Main Banner, Categories, Food Cards, Popular Menu -->
             <main>
                 <!-- Hero Banner -->
-                <?php if (!$is_store_open): ?>
-                <div class="alert alert-danger border-0 rounded-4 shadow-sm d-flex align-items-center gap-3 mb-3 p-3" style="background:#fef2f2; border:1.5px solid #fecaca !important; color:#991b1b;">
+                <div class="alert alert-danger border-0 rounded-4 shadow-sm align-items-center gap-3 mb-3 p-3 tf-rt-store-closed-banner" style="display:<?= $is_store_open ? 'none' : 'flex' ?>; background:#fef2f2; border:1.5px solid #fecaca !important; color:#991b1b;">
                     <i class="bi bi-shop-window fs-3 text-danger"></i>
                     <div>
                         <div class="fw-bold">🔴 ขณะนี้ร้านปิดให้บริการชั่วคราว</div>
-                        <div class="small"><?= htmlspecialchars($store_close_msg); ?></div>
+                        <div class="small tf-rt-store-closed-msg"><?= htmlspecialchars($store_close_msg); ?></div>
                     </div>
                 </div>
-                <?php endif; ?>
                 <div class="dt-hero-banner mb-4">
                     <div style="max-width: 65%;">
                         <div class="badge bg-warning text-dark fw-bold px-3 py-1 rounded-pill mb-2" style="font-size: 0.78rem;">
@@ -1110,7 +1112,7 @@ function getTierBadge(int $rank): array {
                             $has_discount = !empty($food['original_price']) && (float)$food['original_price'] > (float)$food['price'];
                             $food_img_src = htmlspecialchars(get_food_image_url($food['image'] ?? ''));
                         ?>
-                            <div class="col-12 col-sm-6 col-lg-4 food-item-card" data-name="<?= mb_strtolower(htmlspecialchars($food['food_name']), 'UTF-8'); ?>" data-category="<?= htmlspecialchars($cat_code); ?>">
+                            <div class="col-12 col-sm-6 col-lg-4 food-item-card" data-food-id="<?= (int)$food['food_id']; ?>" data-name="<?= mb_strtolower(htmlspecialchars($food['food_name']), 'UTF-8'); ?>" data-category="<?= htmlspecialchars($cat_code); ?>">
                                 <div class="dt-food-card">
                                     <div class="dt-food-img-wrap">
                                         <img src="<?= $food_img_src; ?>" 
@@ -1149,11 +1151,11 @@ function getTierBadge(int $rank): array {
                                         </div>
 
                                         <?php if ($is_store_open): ?>
-                                        <a href="cart_add.php?id=<?= $food['food_id']; ?>" onclick="event.preventDefault(); handleAddToCartClick(<?= $food['food_id']; ?>, '<?= htmlspecialchars(addslashes($food['food_name']), ENT_QUOTES) ?>', <?= (float)$food['price'] ?>);" class="dt-add-cart-btn mt-auto">
+                                        <a href="cart_add.php?id=<?= $food['food_id']; ?>" onclick="event.preventDefault(); handleAddToCartClick(<?= $food['food_id']; ?>, '<?= htmlspecialchars(addslashes($food['food_name']), ENT_QUOTES) ?>', <?= (float)$food['price'] ?>);" class="dt-add-cart-btn mt-auto tf-rt-order-btn">
                                             <i class="bi bi-cart-plus-fill"></i> เพิ่มลงตะกร้า
                                         </a>
                                         <?php else: ?>
-                                        <button type="button" class="dt-add-cart-btn mt-auto" disabled style="background:#cbd5e1; color:#64748b; cursor:not-allowed;">
+                                        <button type="button" class="dt-add-cart-btn mt-auto tf-rt-order-btn" disabled style="background:#cbd5e1; color:#64748b; cursor:not-allowed;">
                                             <i class="bi bi-lock-fill"></i> ร้านปิดชั่วคราว
                                         </button>
                                         <?php endif; ?>
@@ -1377,15 +1379,13 @@ function getTierBadge(int $rank): array {
 
         <!-- Mobile Hero & Search Card -->
         <div class="p-3">
-            <?php if (!$is_store_open): ?>
-            <div class="alert alert-danger border-0 rounded-4 shadow-sm d-flex align-items-center gap-2 mb-2 p-2.5" style="background:#fef2f2; border:1.5px solid #fecaca !important; color:#991b1b; font-size:0.82rem;">
+            <div class="alert alert-danger border-0 rounded-4 shadow-sm align-items-center gap-2 mb-2 p-2.5 tf-rt-store-closed-banner" style="display:<?= $is_store_open ? 'none' : 'flex' ?>; background:#fef2f2; border:1.5px solid #fecaca !important; color:#991b1b; font-size:0.82rem;">
                 <i class="bi bi-shop-window fs-5 text-danger flex-shrink-0"></i>
                 <div>
                     <div class="fw-bold">🔴 ขณะนี้ร้านปิดให้บริการชั่วคราว</div>
-                    <div class="small"><?= htmlspecialchars($store_close_msg); ?></div>
+                    <div class="small tf-rt-store-closed-msg"><?= htmlspecialchars($store_close_msg); ?></div>
                 </div>
             </div>
-            <?php endif; ?>
             <div class="card border-0 rounded-4 shadow-sm p-3 text-white" style="background: linear-gradient(135deg, #4c1d95 0%, #6d28d9 50%, #7c3aed 100%);">
                 <div class="d-flex align-items-center justify-content-between mb-2">
                     <span class="badge bg-warning text-dark fw-bold rounded-pill px-2 py-1" style="font-size: 0.7rem;">🔥 พร้อมเสิร์ฟสดใหม่</span>
@@ -1439,7 +1439,7 @@ function getTierBadge(int $rank): array {
                         $has_discount = !empty($food['original_price']) && (float)$food['original_price'] > (float)$food['price'];
                         $food_img_src_m = htmlspecialchars(get_food_image_url($food['image'] ?? ''));
                     ?>
-                        <div class="col-6 mobile-food-item-card" data-name="<?= mb_strtolower(htmlspecialchars($food['food_name']), 'UTF-8'); ?>" data-category="<?= htmlspecialchars($cat_code); ?>">
+                        <div class="col-6 mobile-food-item-card" data-food-id="<?= (int)$food['food_id']; ?>" data-name="<?= mb_strtolower(htmlspecialchars($food['food_name']), 'UTF-8'); ?>" data-category="<?= htmlspecialchars($cat_code); ?>">
                             <div class="mobile-food-card">
                                 <div class="mobile-food-img-wrap">
                                     <img src="<?= $food_img_src_m; ?>" 
@@ -1471,11 +1471,11 @@ function getTierBadge(int $rank): array {
                                         </div>
                                     <?php endif; ?>
                                     <?php if ($is_store_open): ?>
-                                    <a href="cart_add.php?id=<?= $food['food_id']; ?>" onclick="event.preventDefault(); handleAddToCartClick(<?= $food['food_id']; ?>, '<?= htmlspecialchars(addslashes($food['food_name']), ENT_QUOTES) ?>', <?= (float)$food['price'] ?>);" class="mobile-add-btn mt-2">
+                                    <a href="cart_add.php?id=<?= $food['food_id']; ?>" onclick="event.preventDefault(); handleAddToCartClick(<?= $food['food_id']; ?>, '<?= htmlspecialchars(addslashes($food['food_name']), ENT_QUOTES) ?>', <?= (float)$food['price'] ?>);" class="mobile-add-btn mt-2 tf-rt-order-btn">
                                         <i class="bi bi-cart-plus-fill"></i> สั่งซื้อ
                                     </a>
                                     <?php else: ?>
-                                    <button type="button" class="mobile-add-btn mt-2" disabled style="background:#cbd5e1; color:#64748b; cursor:not-allowed;">
+                                    <button type="button" class="mobile-add-btn mt-2 tf-rt-order-btn" disabled style="background:#cbd5e1; color:#64748b; cursor:not-allowed;">
                                         <i class="bi bi-lock-fill"></i> ร้านปิด
                                     </button>
                                     <?php endif; ?>
@@ -2124,46 +2124,197 @@ function getTierBadge(int $rank): array {
             }
             if (empty) empty.style.display = 'none';
             [...history].reverse().forEach(n => {
-                const statusColor = { pending:'#f59e0b', cooking:'#3b82f6', completed:'#10b981', cancelled:'#ef4444' };
-                const statusLabel = { pending:'⏳ รอดำเนินการ', cooking:'🍳 กำลังทำ', completed:'✅ พร้อมรับแล้ว!', cancelled:'❌ ยกเลิกแล้ว' };
+                const statusColor = { pending:'#f59e0b', cooking:'#3b82f6', completed:'#10b981', cancelled:'#ef4444', announcement:'#7c3aed' };
+                const statusLabel = { pending:'⏳ รอดำเนินการ', cooking:'🍳 กำลังทำ', completed:'✅ พร้อมรับแล้ว!', cancelled:'❌ ยกเลิกแล้ว', announcement:'📢 ประกาศจากร้าน' };
+                const headingText = n.status === 'announcement' ? (n.title || '📢 ประกาศจากร้าน') : ('ออเดอร์ #' + n.order_id);
                 const el = document.createElement('div');
                 el.className = 'notif-item';
                 el.style.cssText = 'display:flex;align-items:flex-start;gap:10px;padding:10px 16px;border-bottom:1px solid #f8fafc;';
                 el.innerHTML = `
                     <div style="width:10px;height:10px;border-radius:50%;background:${statusColor[n.status]||'#94a3b8'};margin-top:5px;flex-shrink:0;"></div>
                     <div style="flex:1;min-width:0;">
-                        <div style="font-weight:700;font-size:.88rem;color:#1e293b;">ออเดอร์ #${n.order_id}</div>
-                        <div style="font-size:.82rem;color:#64748b;margin-top:2px;">${statusLabel[n.status]||n.status}</div>
-                        <div style="font-size:.75rem;color:#94a3b8;margin-top:2px;">${n.items||''}</div>
-                        <div style="font-size:.7rem;color:#cbd5e1;margin-top:2px;">${n.time||''}</div>
+                        <div style="font-weight:700;font-size:.88rem;color:#1e293b;">${escapeHtml(headingText)}</div>
+                        <div style="font-size:.82rem;color:#64748b;margin-top:2px;">${escapeHtml(statusLabel[n.status]||n.status)}</div>
+                        <div style="font-size:.75rem;color:#94a3b8;margin-top:2px;">${escapeHtml(n.items||'')}</div>
+                        <div style="font-size:.7rem;color:#cbd5e1;margin-top:2px;">${escapeHtml(n.time||'')}</div>
                     </div>
                 `;
                 list.appendChild(el);
             });
         }
 
-        // ===== Real-time Menu Availability Watcher =====
-        // เมื่อ Admin ปิด/เปิดเมนู ฝั่งลูกค้าจะตรวจพบและอัปเดตหน้าอัตโนมัติทันที
-        let initialMenuHash = null;
-        function checkRealtimeMenuStatus() {
-            fetch('api_check_menu_status.php', { cache: 'no-store' })
-                .then(r => r.json())
-                .then(data => {
-                    if (!data || !data.success) return;
-                    if (initialMenuHash === null) {
-                        initialMenuHash = data.version_hash;
-                        return;
-                    }
-                    if (initialMenuHash !== data.version_hash) {
-                        console.log('Menu status changed by admin! Refreshing page...');
-                        showToastNotification('🔔 เมนูอาหารถูกอัปเดตโดยร้านค้า กำลังรีเฟรช...');
-                        setTimeout(() => {
-                            window.location.reload();
-                        }, 1200);
-                    }
-                })
-                .catch(() => {});
+        // ===== Supabase Realtime UI Updater (ไม่ใช้ setInterval หรือ reload หน้า) =====
+        function buildDesktopFoodCardEl(food) {
+            const fid = Number(food.food_id);
+            const fname = String(food.food_name || '');
+            const desc = String(food.description || 'อาหารอร่อย สดใหม่ ทำสดๆ ร้อนๆ ทุกวัน');
+            const price = parseFloat(food.price || 0);
+            const origPrice = food.original_price ? parseFloat(food.original_price) : 0;
+            const hasDiscount = origPrice > price;
+            const isAvail = Number(food.is_available ?? 1) === 1;
+            const storeOpen = window.TwoFoodRealtime ? window.TwoFoodRealtime.state.storeOpen : <?= $is_store_open ? 'true' : 'false' ?>;
+            const imgUrl = resolveFoodImgUrl(food);
+            const discPct = hasDiscount ? Math.round(((origPrice - price) / origPrice) * 100) : 0;
+
+            const col = document.createElement('div');
+            col.className = 'col-12 col-sm-6 col-lg-4 food-item-card';
+            col.setAttribute('data-food-id', String(fid));
+            col.setAttribute('data-name', fname.toLowerCase());
+            col.setAttribute('data-category', food.category || 'main');
+
+            let badgeHtml = '';
+            if (!isAvail) {
+                badgeHtml = `<span class="badge bg-secondary text-white position-absolute top-0 end-0 m-2 shadow-sm fw-bold px-2 py-1 rounded-pill" style="font-size:0.68rem;z-index:2;">🚫 หมดชั่วคราว</span>`;
+            } else if (hasDiscount) {
+                badgeHtml = `<span class="badge bg-danger text-white position-absolute top-0 end-0 m-2 shadow-sm fw-bold px-2 py-1 rounded-pill" style="font-size:0.68rem;z-index:2;">🔥 ลด ${discPct}%</span>`;
+            } else {
+                badgeHtml = `<span class="badge text-white position-absolute top-0 end-0 m-2 shadow-sm fw-bold px-2 py-1 rounded-pill" style="font-size:0.68rem;z-index:2;background:#7c3aed;">💜 ใหม่</span>`;
+            }
+
+            let actionHtml = '';
+            if (!storeOpen) {
+                actionHtml = `<button type="button" class="dt-add-cart-btn mt-auto tf-rt-order-btn" disabled style="background:#cbd5e1; color:#64748b; cursor:not-allowed;"><i class="bi bi-lock-fill"></i> ร้านปิดชั่วคราว</button>`;
+            } else if (!isAvail) {
+                actionHtml = `<button type="button" class="dt-add-cart-btn mt-auto" disabled style="background:#e2e8f0; color:#64748b; cursor:not-allowed;"><i class="bi bi-slash-circle"></i> สินค้าหมด</button>`;
+            } else {
+                actionHtml = `<a href="cart_add.php?id=${fid}" class="dt-add-cart-btn mt-auto tf-rt-order-btn"><i class="bi bi-cart-plus-fill"></i> เพิ่มลงตะกร้า</a>`;
+            }
+
+            col.innerHTML = `
+                <div class="dt-food-card" ${!isAvail ? 'style="opacity:0.75;"' : ''}>
+                    <div class="dt-food-img-wrap">
+                        <img src="${escapeHtml(imgUrl)}" alt="${escapeHtml(fname)}" onerror="this.onerror=null; this.src=FOOD_IMAGE_PLACEHOLDER;" ${!isAvail ? 'style="filter:grayscale(70%);"' : ''}>
+                        ${badgeHtml}
+                        <div class="dt-price-tag">${price.toFixed(2)} ฿</div>
+                    </div>
+                    <div class="p-3 d-flex flex-column flex-grow-1">
+                        <h6 class="fw-bold text-dark mb-1 text-truncate" style="font-size: 0.92rem;">${escapeHtml(fname)}</h6>
+                        <p class="text-muted small mb-2 text-truncate-2" style="font-size: 0.78rem; height: 32px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; margin-bottom: 6px;">${escapeHtml(desc)}</p>
+                        <div class="d-flex align-items-center justify-content-between mb-2" style="font-size: 0.78rem;">
+                            <span class="text-warning fw-bold"><i class="bi bi-star-fill me-1"></i>4.8</span>
+                            ${hasDiscount ? `<span class="text-muted text-decoration-line-through">${origPrice.toFixed(2)} ฿</span>` : ''}
+                        </div>
+                        ${actionHtml}
+                    </div>
+                </div>
+            `;
+
+            const addLink = col.querySelector('a.dt-add-cart-btn');
+            if (addLink) {
+                addLink.addEventListener('click', (e) => {
+                    e.preventDefault();
+                    handleAddToCartClick(fid, fname, price);
+                });
+            }
+            return col;
         }
+
+        function buildMobileFoodCardEl(food) {
+            const fid = Number(food.food_id);
+            const fname = String(food.food_name || '');
+            const price = parseFloat(food.price || 0);
+            const origPrice = food.original_price ? parseFloat(food.original_price) : 0;
+            const hasDiscount = origPrice > price;
+            const isAvail = Number(food.is_available ?? 1) === 1;
+            const storeOpen = window.TwoFoodRealtime ? window.TwoFoodRealtime.state.storeOpen : <?= $is_store_open ? 'true' : 'false' ?>;
+            const imgUrl = resolveFoodImgUrl(food);
+            const discPct = hasDiscount ? Math.round(((origPrice - price) / origPrice) * 100) : 0;
+
+            const col = document.createElement('div');
+            col.className = 'col-6 col-sm-4 mobile-food-item-card';
+            col.setAttribute('data-food-id', String(fid));
+            col.setAttribute('data-name', fname.toLowerCase());
+            col.setAttribute('data-category', food.category || 'main');
+
+            let badgeHtml = '';
+            if (!isAvail) {
+                badgeHtml = `<span class="mobile-discount-badge" style="background:#64748b;">หมด</span>`;
+            } else if (hasDiscount) {
+                badgeHtml = `<span class="mobile-discount-badge">-${discPct}%</span>`;
+            }
+
+            let actionHtml = '';
+            if (!storeOpen) {
+                actionHtml = `<button type="button" class="mobile-add-btn mt-2 tf-rt-order-btn" disabled style="background:#cbd5e1; color:#64748b; cursor:not-allowed;"><i class="bi bi-lock-fill"></i> ร้านปิด</button>`;
+            } else if (!isAvail) {
+                actionHtml = `<button type="button" class="mobile-add-btn mt-2" disabled style="background:#e2e8f0; color:#64748b; cursor:not-allowed;"><i class="bi bi-slash-circle"></i> หมด</button>`;
+            } else {
+                actionHtml = `<a href="cart_add.php?id=${fid}" class="mobile-add-btn mt-2 tf-rt-order-btn"><i class="bi bi-cart-plus-fill"></i> สั่งซื้อ</a>`;
+            }
+
+            col.innerHTML = `
+                <div class="mobile-food-card" ${!isAvail ? 'style="opacity:0.75;"' : ''}>
+                    <div class="mobile-food-img-wrap">
+                        <img src="${escapeHtml(imgUrl)}" alt="${escapeHtml(fname)}" onerror="this.onerror=null; this.src=FOOD_IMAGE_PLACEHOLDER;" ${!isAvail ? 'style="filter:grayscale(70%);"' : ''}>
+                        ${badgeHtml}
+                        <div class="mobile-price-badge">${price.toFixed(2)} ฿</div>
+                    </div>
+                    <div class="mobile-food-body">
+                        <h6 class="mobile-food-title">${escapeHtml(fname)}</h6>
+                        ${hasDiscount ? `<div class="small text-muted text-decoration-line-through mb-1" style="font-size: 0.72rem;">${origPrice.toFixed(2)} ฿</div>` : ''}
+                        ${actionHtml}
+                    </div>
+                </div>
+            `;
+
+            const addLink = col.querySelector('a.mobile-add-cart-btn, a.mobile-add-btn');
+            if (addLink) {
+                addLink.addEventListener('click', (e) => {
+                    e.preventDefault();
+                    handleAddToCartClick(fid, fname, price);
+                });
+            }
+            return col;
+        }
+
+        window.addEventListener('tf:realtimeFoodsUpdated', function (e) {
+            const detail = e && e.detail ? e.detail : null;
+            if (!detail) return;
+            const dtGrid = document.getElementById('desktopFoodGrid');
+            const mbGrid = document.getElementById('mobileFoodGrid');
+
+            if (Array.isArray(detail.foods)) {
+                availableFoods.length = 0;
+                detail.foods.filter(f => Number(f.is_available ?? 1) === 1).forEach(f => availableFoods.push(f));
+            }
+
+            if (detail.eventType === 'SYNC' && Array.isArray(detail.foods)) {
+                if (dtGrid) {
+                    dtGrid.innerHTML = '';
+                    detail.foods.forEach(f => dtGrid.appendChild(buildDesktopFoodCardEl(f)));
+                }
+                if (mbGrid) {
+                    mbGrid.innerHTML = '';
+                    detail.foods.forEach(f => mbGrid.appendChild(buildMobileFoodCardEl(f)));
+                }
+            } else if (detail.eventType === 'DELETE' && detail.food) {
+                const fid = String(detail.food.food_id);
+                document.querySelectorAll(`[data-food-id="${fid}"]`).forEach(el => el.remove());
+            } else if (detail.food) {
+                const f = detail.food;
+                const fid = String(f.food_id);
+                if (dtGrid) {
+                    const existingDt = dtGrid.querySelector(`.food-item-card[data-food-id="${fid}"]`);
+                    const newDt = buildDesktopFoodCardEl(f);
+                    if (existingDt) existingDt.replaceWith(newDt);
+                    else dtGrid.prepend(newDt);
+                }
+                if (mbGrid) {
+                    const existingMb = mbGrid.querySelector(`.mobile-food-item-card[data-food-id="${fid}"]`);
+                    const newMb = buildMobileFoodCardEl(f);
+                    if (existingMb) existingMb.replaceWith(newMb);
+                    else mbGrid.prepend(newMb);
+                }
+            }
+
+            // คงสถานะการค้นหาและหมวดหมู่ที่เลือกอยู่
+            const activeCatBtn = document.querySelector('.dt-cat-btn.active, .mobile-cat-pill.active');
+            const activeCat = activeCatBtn ? activeCatBtn.getAttribute('data-cat') : 'all';
+            if (activeCat && activeCat !== 'all') {
+                filterCategory(activeCat, null);
+            }
+            filterFoods();
+        });
 
         document.addEventListener('DOMContentLoaded', () => {
             updateNotifDot();
@@ -2176,12 +2327,28 @@ function getTierBadge(int $rank): array {
                     }
                 }, 350);
             }
-
-            // เริ่มตรวจสอบสถานะเมนูแบบ Real-time ทุกๆ 3 วินาที
-            checkRealtimeMenuStatus();
-            setInterval(checkRealtimeMenuStatus, 3000);
         });
     </script>
+    <script>
+        window.TWOFOOD_REALTIME_CONFIG = <?= json_encode([
+            'enabled'             => $sb_frontend_cfg['enabled'],
+            'url'                 => $sb_frontend_cfg['url'],
+            'anonKey'             => $sb_frontend_cfg['anonKey'],
+            'foodImgBase'         => get_food_image_base_url(),
+            'placeholderImg'      => FOOD_IMAGE_PLACEHOLDER,
+            'initialStoreOpen'    => $is_store_open,
+            'initialCloseMessage' => $store_close_msg,
+            'initialFoods'        => array_map(function($f) {
+                $f['image_url'] = get_food_image_url($f['image'] ?? '');
+                return $f;
+            }, $foods),
+            'initialAnnouncements'=> $initial_announcements,
+        ], JSON_UNESCAPED_UNICODE); ?>;
+    </script>
+    <?php if ($sb_frontend_cfg['enabled']): ?>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <?php endif; ?>
+    <script src="<?= htmlspecialchars(asset_url('assets/js/supabase-realtime.js')); ?>"></script>
     <script src="<?= htmlspecialchars(asset_url('assets/js/chat.js')); ?>"></script>
     <script src="<?= htmlspecialchars(asset_url('assets/js/customer-notifications.js')); ?>"></script>
 </body>
