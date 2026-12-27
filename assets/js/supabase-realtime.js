@@ -19,7 +19,7 @@
 
     const state = {
         storeOpen: typeof cfg.initialStoreOpen === 'boolean' ? cfg.initialStoreOpen : true,
-        closeMessage: cfg.initialCloseMessage || 'ขณะนี้ร้านปิดให้บริการชั่วคราว กรุณากลับมาสั่งใหม่อีกครั้ง',
+        closeMessage: cfg.initialCloseMessage || 'กรุณารอร้านเปิดให้บริการอีกครั้ง',
         foodsMap: new Map(),
         seenAnnouncementIds: new Set(),
         wasDisconnected: false,
@@ -191,6 +191,26 @@
                 btn.innerHTML = btn.classList.contains('mobile-add-btn')
                     ? '<i class="bi bi-lock-fill"></i> ร้านปิด'
                     : '<i class="bi bi-lock-fill"></i> ร้านปิดชั่วคราว';
+            }
+        });
+
+        document.querySelectorAll('.tf-rt-sidebar-checkout-btn').forEach(btn => {
+            if (isOpen) {
+                btn.classList.remove('btn-disabled');
+                btn.setAttribute('href', 'cart.php');
+                btn.style.background = '';
+                btn.style.color = '';
+                btn.style.cursor = 'pointer';
+                btn.style.pointerEvents = '';
+                btn.innerHTML = '<i class="bi bi-cart-check-fill me-1"></i><span>สั่งซื้อเลย →</span>';
+            } else {
+                btn.classList.add('btn-disabled');
+                btn.setAttribute('href', 'javascript:void(0);');
+                btn.style.background = '#cbd5e1';
+                btn.style.color = '#64748b';
+                btn.style.cursor = 'not-allowed';
+                btn.style.pointerEvents = 'none';
+                btn.innerHTML = '<i class="bi bi-lock-fill me-1"></i><span>ร้านปิดชั่วคราว</span>';
             }
         });
 
