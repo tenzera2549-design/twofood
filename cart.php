@@ -1216,11 +1216,14 @@ if (!empty($_SESSION['cart'])) {
                         <span class="total-amount" id="sum-net"><?= number_format($dt_net, 2); ?> ฿</span>
                     </div>
 
+                    <div class="alert alert-danger p-2 mb-3 rounded-3 small text-center fw-semibold tf-rt-store-closed-banner" style="display:<?= !$is_store_open ? 'flex' : 'none' ?>; align-items:center; justify-content:center; gap:6px;">
+                        <span>🔴</span><span class="tf-rt-store-closed-msg"><?= htmlspecialchars($store_close_msg); ?></span>
+                    </div>
+                    <div class="alert alert-success p-2 mb-3 rounded-3 small text-center fw-semibold tf-rt-store-open-banner" style="display:none; align-items:center; justify-content:center; gap:6px;">
+                        <span>🟢 ร้านเปิดให้บริการแล้ว สามารถดำเนินการสั่งซื้อได้</span>
+                    </div>
                     <?php if (!$is_store_open): ?>
-                        <div class="alert alert-danger p-2 mb-3 rounded-3 small text-center fw-semibold">
-                            🔴 <?= htmlspecialchars($store_close_msg); ?>
-                        </div>
-                        <a href="javascript:void(0);" class="checkout-btn btn-disabled" title="ร้านปิดให้บริการชั่วคราว">
+                        <a href="javascript:void(0);" class="checkout-btn btn-disabled tf-rt-cart-checkout-btn" title="ร้านปิดให้บริการชั่วคราว">
                             <i class="bi bi-lock-fill me-1"></i> ร้านปิดให้บริการชั่วคราว
                         </a>
                     <?php elseif ($has_unavailable): ?>
@@ -1235,7 +1238,7 @@ if (!empty($_SESSION['cart'])) {
                             <i class="bi bi-cart-x me-1"></i> ไม่มีสินค้าที่สั่งซื้อได้
                         </a>
                     <?php else: ?>
-                        <a href="checkout.php" class="checkout-btn">
+                        <a href="checkout.php" class="checkout-btn tf-rt-cart-checkout-btn">
                             <i class="bi bi-bag-check-fill"></i>
                             ดำเนินการสั่งซื้อ →
                         </a>
@@ -1489,11 +1492,14 @@ if (!empty($_SESSION['cart'])) {
                 <div class="total-label">ยอดรวมทั้งหมด (เฉพาะรายการที่เปิดขาย)</div>
                 <div class="total-amount"><?= number_format($m_total,2); ?> <span>บาท</span></div>
             </div>
+            <div class="alert alert-danger p-2 mb-0 rounded-3 small text-center fw-semibold tf-rt-store-closed-banner" style="display:<?= !$is_store_open ? 'flex' : 'none' ?>; align-items:center; justify-content:center; gap:6px; font-size:0.78rem;">
+                <span>🔴</span><span class="tf-rt-store-closed-msg"><?= htmlspecialchars($store_close_msg); ?></span>
+            </div>
+            <div class="alert alert-success p-2 mb-0 rounded-3 small text-center fw-semibold tf-rt-store-open-banner" style="display:none; align-items:center; justify-content:center; gap:6px; font-size:0.78rem;">
+                <span>🟢 ร้านเปิดให้บริการแล้ว</span>
+            </div>
             <?php if (!$is_store_open): ?>
-                <div class="alert alert-danger p-2 mb-0 rounded-3 small text-center fw-semibold" style="font-size:0.78rem;">
-                    🔴 <?= htmlspecialchars($store_close_msg); ?>
-                </div>
-                <a href="javascript:void(0);" class="m-checkout-btn btn-disabled">
+                <a href="javascript:void(0);" class="m-checkout-btn btn-disabled tf-rt-cart-checkout-btn">
                     <i class="bi bi-lock-fill me-1"></i> ร้านปิดให้บริการชั่วคราว
                 </a>
             <?php elseif ($m_has_unavailable): ?>
@@ -1508,7 +1514,7 @@ if (!empty($_SESSION['cart'])) {
                     <i class="bi bi-cart-x me-1"></i> ไม่มีสินค้าที่สั่งซื้อได้
                 </a>
             <?php else: ?>
-                <a href="checkout.php" class="m-checkout-btn">
+                <a href="checkout.php" class="m-checkout-btn tf-rt-cart-checkout-btn">
                     <i class="bi bi-bag-check-fill me-2"></i> ดำเนินการสั่งซื้อสินค้า
                 </a>
             <?php endif; ?>
@@ -1699,15 +1705,18 @@ $sb_frontend_cfg = supabase_frontend_config();
     ], JSON_UNESCAPED_UNICODE); ?>;
     window.addEventListener('tf:realtimeStoreUpdated', function (e) {
         if (e && e.detail && e.detail.is_open !== undefined) {
-            // อัปเดตหน้าตะกร้าเมื่อร้านเปิด/ปิดทันทีโดยไม่วนลูป
             const isOpen = !!e.detail.is_open;
-            document.querySelectorAll('.checkout-btn, .m-checkout-btn').forEach(btn => {
+            document.querySelectorAll('.tf-rt-cart-checkout-btn').forEach(btn => {
                 if (!isOpen) {
                     btn.classList.add('btn-disabled');
                     btn.setAttribute('href', 'javascript:void(0);');
                     btn.innerHTML = '<i class="bi bi-lock-fill me-1"></i> ร้านปิดให้บริการชั่วคราว';
-                } else if (btn.classList.contains('btn-disabled') && btn.textContent.includes('ร้านปิด')) {
-                    window.location.reload();
+                } else {
+                    btn.classList.remove('btn-disabled');
+                    btn.setAttribute('href', 'checkout.php');
+                    btn.innerHTML = btn.classList.contains('m-checkout-btn')
+                        ? '<i class="bi bi-bag-check-fill me-2"></i> ดำเนินการสั่งซื้อสินค้า'
+                        : '<i class="bi bi-bag-check-fill"></i> ดำเนินการสั่งซื้อ →';
                 }
             });
         }
