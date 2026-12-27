@@ -10,6 +10,13 @@ if (!isset($_GET['id'])) {
 }
 
 require_once 'condb.php';
+require_once __DIR__ . '/store_status.php';
+
+$store_status_info = get_store_status($conn);
+if (!$store_status_info['is_open']) {
+    header("Location: cart.php");
+    exit();
+}
 
 $food_id = (int)$_GET['id'];
 

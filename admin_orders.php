@@ -4,6 +4,10 @@ require_kitchen_or_admin();
 require_once 'condb.php';
 require_once 'csrf.php';
 require_once __DIR__ . '/storage.php';
+require_once __DIR__ . '/store_status.php';
+
+$store_status_info = get_store_status($conn);
+$is_store_open = (bool)$store_status_info['is_open'];
 
 // --- AJAX Get Today Foods List Handler (ดึงรายการอาหารอัปเดตล่าสุดสำหรับ Modal) ---
 if (isset($_GET['ajax_get_today_foods']) || isset($_POST['ajax_get_today_foods'])) {
@@ -1777,6 +1781,14 @@ try {
                             <i class="bi bi-check2-circle fs-6"></i> ออเดอร์เสร็จสิ้น
                             <span class="badge bg-success text-white rounded-pill ms-1" id="count-done-badge"><?= $count_done ?></span>
                         </a>
+                        <button type="button"
+                                id="storeStatusToggleBtn"
+                                data-is-open="<?= $is_store_open ? '1' : '0' ?>"
+                                onclick="toggleStoreOpenStatus(this)"
+                                class="btn btn-sm fw-bold rounded-pill px-3 shadow-sm d-flex align-items-center gap-1 <?= $is_store_open ? 'btn-success' : 'btn-danger' ?>">
+                            <i class="bi <?= $is_store_open ? 'bi-shop' : 'bi-shop-window' ?>"></i>
+                            <span><?= $is_store_open ? '🟢 ร้านเปิดอยู่ (กดปิดร้าน)' : '🔴 ร้านปิดอยู่ (กดเปิดร้าน)' ?></span>
+                        </button>
                         <button type="button" class="btn btn-warning btn-sm fw-bold rounded-pill px-3 shadow-sm d-flex align-items-center gap-1" data-bs-toggle="modal" data-bs-target="#todayMenuModal">
                             <i class="bi bi-card-checklist fs-6"></i> 🍱 ติ๊กเลือกเมนูขายวันนี้
                         </button>
@@ -2378,6 +2390,42 @@ try {
                 console.error("AJAX Update error:", err);
                 alert("ไม่สามารถเชื่อมต่อระบบได้");
             });
+        }
+
+        function toggleStoreOpenStatus(btn) {
+            if (!btn) return;
+            const currentlyOpen = btn.getAttribute('data-is-open') === '1';
+            const nextOpen = !currentlyOpen;
+            if (!nextOpen && !confirm('ยืนยันปิดร้านชั่วคราว? ลูกค้าจะไม่สามารถกดสั่งอาหารใหม่ได้จนกว่าจะเปิดร้านอีกครั้ง')) {
+                return;
+            }
+            btn.disabled = true;
+            const fd = new FormData();
+            fd.append('is_open', nextOpen ? '1' : '0');
+            fd.append('csrf_token', '<?= csrf_token(); ?>');
+
+            fetch('store_status.php', {
+                method: 'POST',
+                headers: { 'X-CSRF-Token': '<?= csrf_token(); ?>' },
+                body: fd
+            })
+            .then(r => r.json())
+            .then(data => {
+                if (data && data.success) {
+                    const isOpen = !!data.is_open;
+                    btn.setAttribute('data-is-open', isOpen ? '1' : '0');
+                    btn.classList.toggle('btn-success', isOpen);
+                    btn.classList.toggle('btn-danger', !isOpen);
+                    const iconEl = btn.querySelector('i');
+                    const spanEl = btn.querySelector('span');
+                    if (iconEl) iconEl.className = 'bi ' + (isOpen ? 'bi-shop' : 'bi-shop-window');
+                    if (spanEl) spanEl.textContent = isOpen ? '🟢 ร้านเปิดอยู่ (กดปิดร้าน)' : '🔴 ร้านปิดอยู่ (กดเปิดร้าน)';
+                } else {
+                    alert((data && data.message) || 'ไม่สามารถเปลี่ยนสถานะร้านได้');
+                }
+            })
+            .catch(() => alert('ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้'))
+            .finally(() => { btn.disabled = false; });
         }
 
         // Toggle Food Availability via AJAX (เปิด/ปิดเมนูประจำวัน)

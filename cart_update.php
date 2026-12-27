@@ -7,6 +7,8 @@ header('Content-Type: application/json; charset=utf-8');
 
 require_once 'condb.php';
 require_once 'csrf.php';
+require_once __DIR__ . '/storage.php';
+require_once __DIR__ . '/store_status.php';
 
 $raw_id = $_POST['id'] ?? $_GET['id'] ?? null;
 $action = $_POST['action'] ?? $_GET['action'] ?? 'get';
@@ -51,8 +53,11 @@ if ($raw_id !== null && $raw_id !== '') {
 
     $raw_id_str = trim((string)$raw_id);
     $food_id = intval(explode('_', $raw_id_str)[0]);
+    $store_status_info = get_store_status($conn);
 
-    if ($food_id > 0) {
+    if (in_array($action, ['add', 'plus'], true) && !$store_status_info['is_open']) {
+        $error_msg = $store_status_info['close_message'];
+    } elseif ($food_id > 0) {
         // ตรวจสอบสถานะอาหารจาก DB เสมอ
         $stmt_check = $conn->prepare("SELECT food_id, food_name, is_available FROM foods WHERE food_id = ?");
         $stmt_check->execute([$food_id]);
@@ -177,6 +182,7 @@ if (!empty($_SESSION['cart'])) {
             $f['is_available']      = $is_available ? 1 : 0;
             $f['addons']            = $addons_list;
             $f['item_note']         = trim((string)($_SESSION['cart_addons'][$item_key]['note'] ?? ''));
+            $f['image_url']         = get_food_image_url($f['image'] ?? '');
             $cartItems[]            = $f;
         }
     }

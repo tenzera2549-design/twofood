@@ -6,6 +6,11 @@ if (session_status() === PHP_SESSION_NONE) {
 require_once 'condb.php';
 require_once 'csrf.php';
 require_once __DIR__ . '/storage.php';
+require_once __DIR__ . '/store_status.php';
+
+$store_status_info = get_store_status($conn);
+$is_store_open = (bool)$store_status_info['is_open'];
+$store_close_msg = (string)$store_status_info['close_message'];
 
 // ลบรายการออกจากตะกร้า
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'delete' && isset($_POST['id'])) {
@@ -1211,7 +1216,14 @@ if (!empty($_SESSION['cart'])) {
                         <span class="total-amount" id="sum-net"><?= number_format($dt_net, 2); ?> ฿</span>
                     </div>
 
-                    <?php if ($has_unavailable): ?>
+                    <?php if (!$is_store_open): ?>
+                        <div class="alert alert-danger p-2 mb-3 rounded-3 small text-center fw-semibold">
+                            🔴 <?= htmlspecialchars($store_close_msg); ?>
+                        </div>
+                        <a href="javascript:void(0);" class="checkout-btn btn-disabled" title="ร้านปิดให้บริการชั่วคราว">
+                            <i class="bi bi-lock-fill me-1"></i> ร้านปิดให้บริการชั่วคราว
+                        </a>
+                    <?php elseif ($has_unavailable): ?>
                         <div class="alert alert-danger p-2 mb-3 rounded-3 small text-center fw-semibold">
                             ⚠️ กรุณานำสินค้าที่ปิดขายออกจากตะกร้าก่อนสั่งซื้อ
                         </div>
@@ -1477,7 +1489,14 @@ if (!empty($_SESSION['cart'])) {
                 <div class="total-label">ยอดรวมทั้งหมด (เฉพาะรายการที่เปิดขาย)</div>
                 <div class="total-amount"><?= number_format($m_total,2); ?> <span>บาท</span></div>
             </div>
-            <?php if ($m_has_unavailable): ?>
+            <?php if (!$is_store_open): ?>
+                <div class="alert alert-danger p-2 mb-0 rounded-3 small text-center fw-semibold" style="font-size:0.78rem;">
+                    🔴 <?= htmlspecialchars($store_close_msg); ?>
+                </div>
+                <a href="javascript:void(0);" class="m-checkout-btn btn-disabled">
+                    <i class="bi bi-lock-fill me-1"></i> ร้านปิดให้บริการชั่วคราว
+                </a>
+            <?php elseif ($m_has_unavailable): ?>
                 <div class="alert alert-danger p-2 mb-0 rounded-3 small text-center fw-semibold" style="font-size:0.78rem;">
                     ⚠️ มีสินค้าปิดขายในตะกร้า กรุณากดลบออกก่อนสั่งซื้อ
                 </div>

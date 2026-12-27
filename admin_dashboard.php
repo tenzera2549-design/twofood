@@ -4,6 +4,10 @@ require_admin();
 require_once 'condb.php';
 require_once 'csrf.php';
 require_once __DIR__ . '/storage.php';
+require_once __DIR__ . '/store_status.php';
+
+$store_status_info = get_store_status($conn);
+$is_store_open = (bool)$store_status_info['is_open'];
 
 // ============================================================
 // DATE FILTER — รับค่าจาก GET, เริ่มต้น = 7 วันล่าสุด (Asia/Bangkok)
@@ -1328,8 +1332,17 @@ function getTierInfo(int $rank): array {
                             <p class="adm-d-subtitle">สรุปข้อมูลยอดขาย ออเดอร์ และสถิติที่สำคัญของร้าน TwoFood</p>
                         </div>
                     </div>
-                    <!-- Date filter form (desktop) -->
-                    <form method="GET" action="admin_dashboard.php" class="d-flex align-items-center gap-2 m-0" id="desktopDateForm">
+                    <!-- Store Open/Close & Date filter form (desktop) -->
+                    <div class="d-flex align-items-center gap-2 flex-wrap">
+                        <button type="button"
+                                id="adminStoreToggleBtn"
+                                data-is-open="<?= $is_store_open ? '1' : '0' ?>"
+                                onclick="toggleAdminStoreStatus(this)"
+                                class="btn fw-bold rounded-pill px-3 py-2 shadow-sm d-flex align-items-center gap-2 <?= $is_store_open ? 'btn-success' : 'btn-danger' ?>">
+                            <i class="bi <?= $is_store_open ? 'bi-shop' : 'bi-shop-window' ?>"></i>
+                            <span><?= $is_store_open ? '🟢 ร้านเปิดอยู่ (กดปิดร้าน)' : '🔴 ร้านปิดอยู่ (กดเปิดร้าน)' ?></span>
+                        </button>
+                        <form method="GET" action="admin_dashboard.php" class="d-flex align-items-center gap-2 m-0" id="desktopDateForm">
                         <div class="adm-d-date-picker d-flex align-items-center gap-2 py-2 px-3">
                             <i class="bi bi-calendar3 text-primary"></i>
                             <input type="date" name="date_from" value="<?= htmlspecialchars($date_from); ?>" class="form-control form-control-sm border-0 bg-transparent p-0 fw-semibold text-primary" style="width: 125px;" onchange="this.form.submit()">
@@ -1337,6 +1350,7 @@ function getTierInfo(int $rank): array {
                             <input type="date" name="date_to" value="<?= htmlspecialchars($date_to); ?>" class="form-control form-control-sm border-0 bg-transparent p-0 fw-semibold text-primary" style="width: 125px;" onchange="this.form.submit()">
                         </div>
                     </form>
+                    </div>
                 </div>
 
                 <!-- 4. STATISTIC CARDS (4 Cards horizontally) -->
@@ -2177,5 +2191,42 @@ function getTierInfo(int $rank): array {
     });
     </script>
     <script src="assets/js/chat.js"></script>
+    <script>
+        function toggleAdminStoreStatus(btn) {
+            if (!btn) return;
+            const currentlyOpen = btn.getAttribute('data-is-open') === '1';
+            const nextOpen = !currentlyOpen;
+            if (!nextOpen && !confirm('ยืนยันปิดร้านชั่วคราว? ลูกค้าจะไม่สามารถกดสั่งอาหารใหม่ได้จนกว่าจะเปิดร้านอีกครั้ง')) {
+                return;
+            }
+            btn.disabled = true;
+            const fd = new FormData();
+            fd.append('is_open', nextOpen ? '1' : '0');
+            fd.append('csrf_token', '<?= csrf_token(); ?>');
+
+            fetch('store_status.php', {
+                method: 'POST',
+                headers: { 'X-CSRF-Token': '<?= csrf_token(); ?>' },
+                body: fd
+            })
+            .then(r => r.json())
+            .then(data => {
+                if (data && data.success) {
+                    const isOpen = !!data.is_open;
+                    btn.setAttribute('data-is-open', isOpen ? '1' : '0');
+                    btn.classList.toggle('btn-success', isOpen);
+                    btn.classList.toggle('btn-danger', !isOpen);
+                    const iconEl = btn.querySelector('i');
+                    const spanEl = btn.querySelector('span');
+                    if (iconEl) iconEl.className = 'bi ' + (isOpen ? 'bi-shop' : 'bi-shop-window');
+                    if (spanEl) spanEl.textContent = isOpen ? '🟢 ร้านเปิดอยู่ (กดปิดร้าน)' : '🔴 ร้านปิดอยู่ (กดเปิดร้าน)';
+                } else {
+                    alert((data && data.message) || 'ไม่สามารถเปลี่ยนสถานะร้านได้');
+                }
+            })
+            .catch(() => alert('ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้'))
+            .finally(() => { btn.disabled = false; });
+        }
+    </script>
 </body>
 </html>

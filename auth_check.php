@@ -62,10 +62,24 @@ function reject_forbidden(string $message = 'คุณไม่มีสิท�
     exit();
 }
 
+function ensure_remembered_session(): void {
+    if (!empty($_SESSION['user_id'])) {
+        return;
+    }
+    if (!empty($_COOKIE['twofood_remember'])) {
+        require_once __DIR__ . '/condb.php';
+        require_once __DIR__ . '/remember_me.php';
+        if (isset($conn) && $conn instanceof PDO) {
+            remember_me_restore($conn);
+        }
+    }
+}
+
 /**
  * ตรวจสอบว่าผู้ใช้ล็อกอินแล้วหรือไม่ (สำหรับสมาชิกลูกค้าทั่วไป)
  */
 function require_login(): void {
+    ensure_remembered_session();
     if (empty($_SESSION['user_id'])) {
         reject_unauthorized('กรุณาเข้าสู่ระบบก่อนทำรายการ');
     }
@@ -75,6 +89,7 @@ function require_login(): void {
  * ตรวจสอบสิทธิ์เฉพาะผู้ดูแลระบบ (Admin)
  */
 function require_admin(): void {
+    ensure_remembered_session();
     // ต้องมี user_id ใน Session
     if (empty($_SESSION['user_id'])) {
         reject_unauthorized('กรุณาเข้าสู่ระบบก่อนทำรายการ');
@@ -91,6 +106,7 @@ function require_admin(): void {
  * ตรวจสอบสิทธิ์สำหรับหน้าออเดอร์/ห้องครัว (อนุญาตเฉพาะ admin และ kitchen)
  */
 function require_kitchen_or_admin(): void {
+    ensure_remembered_session();
     // ต้องมี user_id ใน Session
     if (empty($_SESSION['user_id'])) {
         reject_unauthorized('กรุณาเข้าสู่ระบบก่อนทำรายการ');

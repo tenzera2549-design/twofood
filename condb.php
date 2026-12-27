@@ -201,4 +201,9 @@ if (!function_exists('calculateDeliveryFee')) {
         return round(max(0.00, $fee), 2);
     }
 }
+
+require_once __DIR__ . '/remember_me.php';
+if (session_status() === PHP_SESSION_ACTIVE && empty($_SESSION['user_id']) && !empty($_COOKIE[REMEMBER_ME_COOKIE_NAME])) {
+    remember_me_restore($conn);
+}
 ?>

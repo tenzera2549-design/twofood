@@ -4,6 +4,11 @@ require_login();
 require_once 'condb.php';
 require_once 'csrf.php';
 require_once __DIR__ . '/storage.php';
+require_once __DIR__ . '/store_status.php';
+
+$store_status_info = get_store_status($conn);
+$is_store_open = (bool)$store_status_info['is_open'];
+$store_close_msg = (string)$store_status_info['close_message'];
 
 // คัดลอก QR Code ไปยัง assets/images (ทำครั้งเดียว)
 $qr_src = 'C:/Users/tenze/.gemini/antigravity/brain/465bfad3-ff56-4567-a92b-8d2b78c4b195/.user_uploaded/media_1793880794025_b9d78549.png';
@@ -293,7 +298,10 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
             }
         }
 
-        if (!empty($server_unavailable)) {
+        $latest_store_status = get_store_status($conn, true);
+        if (!$latest_store_status['is_open']) {
+            $error = '🔴 ' . $latest_store_status['close_message'];
+        } elseif (!empty($server_unavailable)) {
             $error = '❌ ไม่สามารถสั่งซื้อได้เนื่องจากสินค้าปิดขายหรือหมด: ' . implode(', ', $server_unavailable) . ' กรุณากลับไปที่ตะกร้าและนำรายการดังกล่าวออกก่อนดำเนินการชำระเงิน';
         }
 

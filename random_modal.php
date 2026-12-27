@@ -27,7 +27,7 @@
                         🎉 เมนูที่คุณได้ทานวันนี้คือ!
                     </div>
                     <div class="card border-0 shadow-sm rounded-4 overflow-hidden mb-3">
-                        <img id="grResultImage" src="" class="card-img-top" style="height:200px;object-fit:cover;" alt="">
+                        <img id="grResultImage" src="" class="card-img-top" style="height:200px;object-fit:cover;" alt="" onerror="this.onerror=null;this.src='<?= htmlspecialchars(FOOD_IMAGE_PLACEHOLDER); ?>';">
                         <div class="card-body p-4 text-start">
                             <h4 id="grResultTitle" class="fw-bold text-dark mb-1"></h4>
                             <p id="grResultDesc" class="text-muted small mb-3"></p>
@@ -55,10 +55,14 @@
 (function () {
     const GR_FOOD_IMG_BASE = <?= json_encode(get_food_image_base_url()); ?>;
     const GR_FOOD_PLACEHOLDER = <?= json_encode(FOOD_IMAGE_PLACEHOLDER); ?>;
-    function grResolveFoodImg(img) {
-        if (!img) return GR_FOOD_PLACEHOLDER;
-        if (img.startsWith('http://') || img.startsWith('https://')) return img;
-        return GR_FOOD_IMG_BASE.replace(/\/+$/, '') + '/' + encodeURIComponent(String(img).split('/').pop());
+    function grResolveFoodImg(foodOrImg) {
+        if (foodOrImg && typeof foodOrImg === 'object') {
+            if (foodOrImg.image_url) return foodOrImg.image_url;
+            foodOrImg = foodOrImg.image;
+        }
+        if (!foodOrImg) return GR_FOOD_PLACEHOLDER;
+        if (foodOrImg.startsWith('http://') || foodOrImg.startsWith('https://')) return foodOrImg;
+        return GR_FOOD_IMG_BASE.replace(/\/+$/, '') + '/' + encodeURIComponent(String(foodOrImg).split('/').pop());
     }
     let _grFoods = null;
     let _grModal = null;
@@ -101,7 +105,7 @@
             const idx = Math.floor(Math.random() * pool.length);
             const food = pool[idx];
             document.getElementById('grSpinnerText').innerText = food.food_name;
-            document.getElementById('grSpinnerImage').src = grResolveFoodImg(food.image);
+            document.getElementById('grSpinnerImage').src = grResolveFoodImg(food);
             counter++;
             if (counter >= maxCycles) {
                 clearInterval(timer);
@@ -113,7 +117,7 @@
     function grShowWinner(food) {
         _grWinnerFoodId = food.food_id;
         document.getElementById('grSpinnerBox').classList.add('d-none');
-        document.getElementById('grResultImage').src = grResolveFoodImg(food.image);
+        document.getElementById('grResultImage').src = grResolveFoodImg(food);
         document.getElementById('grResultTitle').innerText = food.food_name;
         document.getElementById('grResultDesc').innerText = food.description || 'อาหารอร่อย สดใหม่ ทำสดๆ ร้อนๆ ทุกวัน';
         document.getElementById('grResultPrice').innerText = parseFloat(food.price).toFixed(2) + ' ฿';

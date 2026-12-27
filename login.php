@@ -7,6 +7,19 @@ require_once 'condb.php';
 require_once 'csrf.php';
 $message = '';
 
+// หากล็อกอินอยู่แล้ว (หรือเพิ่งกู้คืน session จาก Remember-Me) ให้เข้าสู่หน้าที่เหมาะสมทันที
+if ($_SERVER['REQUEST_METHOD'] !== 'POST' && !empty($_SESSION['user_id'])) {
+    $sessRole = $_SESSION['role'] ?? 'customer';
+    if ($sessRole === 'admin') {
+        header("Location: admin_dashboard.php");
+    } elseif ($sessRole === 'kitchen' || ($_SESSION['username'] ?? '') === 'admina') {
+        header("Location: admin_orders.php");
+    } else {
+        header("Location: index.php");
+    }
+    exit();
+}
+
 if ($_SERVER['REQUEST_METHOD'] == 'POST') {
     csrf_verify();
     $phone = trim($_POST['phone'] ?? '');
@@ -102,6 +115,11 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                 $_SESSION['fullname'] = !empty($user['fullname']) ? $user['fullname'] : ($user['phone'] ?? $user['username']);
                 $_SESSION['role'] = $user['role'];
                 $_SESSION['profile_image'] = $user['profile_image'] ?? null;
+
+                // จดจำการเข้าสู่ระบบอัตโนมัติ (30 วัน)
+                if (!isset($_POST['remember_me']) || $_POST['remember_me'] === '1') {
+                    remember_me_issue($conn, (int)$user['user_id']);
+                }
 
                 // ตรวจสอบสิทธิ์และนำทางไปยังหน้าที่เหมาะสม
                 if ($user['role'] == 'admin') {
@@ -270,12 +288,20 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                             </div>
                         </div>
                         
-                        <div class="mb-4">
+                        <div class="mb-3">
                             <label class="form-label fw-semibold small" style="color: #4c1d95;">🔒 รหัสผ่าน</label>
                             <div class="input-group purple-input-group">
                                 <span class="input-group-text border-end-0"><i class="bi bi-lock-fill"></i></span>
                                 <input type="password" name="password" class="form-control border-start-0 py-2 fs-6" placeholder="กรอกรหัสผ่าน" required>
                             </div>
+                        </div>
+
+                        <div class="form-check mb-4">
+                            <input type="hidden" name="remember_me" value="0">
+                            <input class="form-check-input" type="checkbox" name="remember_me" value="1" id="rememberMeCheck" checked style="accent-color:#7c3aed;">
+                            <label class="form-check-label small fw-semibold" for="rememberMeCheck" style="color:#4c1d95;">
+                                จดจำการเข้าสู่ระบบไว้ (ไม่ต้องใส่รหัสใหม่รอบหน้า)
+                            </label>
                         </div>
 
                         <button type="submit" class="btn btn-purple-custom w-100 py-3 fw-bold mb-3 fs-6">

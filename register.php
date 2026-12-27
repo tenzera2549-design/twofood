@@ -48,10 +48,12 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
             $new_user = $stmt_get->fetch(PDO::FETCH_ASSOC);
 
             if ($new_user) {
+                session_regenerate_id(true);
                 $_SESSION['user_id'] = $new_user['user_id'];
                 $_SESSION['fullname'] = $display_fullname;
                 $_SESSION['role'] = 'customer';
                 $_SESSION['phone'] = $phone;
+                remember_me_issue($conn, (int)$new_user['user_id']);
             }
 
             $success = 'สมัครสมาชิกสำเร็จ! กำลังเข้าสู่ระบบและนำคุณไปยังหน้าหลัก...';

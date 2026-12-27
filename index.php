@@ -6,6 +6,11 @@ if (session_status() === PHP_SESSION_NONE) {
 require_once 'condb.php';
 require_once 'csrf.php';
 require_once __DIR__ . '/storage.php';
+require_once __DIR__ . '/store_status.php';
+
+$store_status_info = get_store_status($conn);
+$is_store_open = (bool)$store_status_info['is_open'];
+$store_close_msg = (string)$store_status_info['close_message'];
 
 // DDL (ALTER TABLE / CREATE TABLE) ย้ายไปอยู่ใน migrations/001_schema_baseline.sql แล้ว — รันใน Supabase ครั้งเดียว
 if (!empty($_SESSION['user_id'])) {
@@ -1037,6 +1042,15 @@ function getTierBadge(int $rank): array {
             <!-- CENTER COLUMN: Main Banner, Categories, Food Cards, Popular Menu -->
             <main>
                 <!-- Hero Banner -->
+                <?php if (!$is_store_open): ?>
+                <div class="alert alert-danger border-0 rounded-4 shadow-sm d-flex align-items-center gap-3 mb-3 p-3" style="background:#fef2f2; border:1.5px solid #fecaca !important; color:#991b1b;">
+                    <i class="bi bi-shop-window fs-3 text-danger"></i>
+                    <div>
+                        <div class="fw-bold">🔴 ขณะนี้ร้านปิดให้บริการชั่วคราว</div>
+                        <div class="small"><?= htmlspecialchars($store_close_msg); ?></div>
+                    </div>
+                </div>
+                <?php endif; ?>
                 <div class="dt-hero-banner mb-4">
                     <div style="max-width: 65%;">
                         <div class="badge bg-warning text-dark fw-bold px-3 py-1 rounded-pill mb-2" style="font-size: 0.78rem;">
@@ -1134,9 +1148,15 @@ function getTierBadge(int $rank): array {
                                             <?php endif; ?>
                                         </div>
 
+                                        <?php if ($is_store_open): ?>
                                         <a href="cart_add.php?id=<?= $food['food_id']; ?>" onclick="event.preventDefault(); handleAddToCartClick(<?= $food['food_id']; ?>, '<?= htmlspecialchars(addslashes($food['food_name']), ENT_QUOTES) ?>', <?= (float)$food['price'] ?>);" class="dt-add-cart-btn mt-auto">
                                             <i class="bi bi-cart-plus-fill"></i> เพิ่มลงตะกร้า
                                         </a>
+                                        <?php else: ?>
+                                        <button type="button" class="dt-add-cart-btn mt-auto" disabled style="background:#cbd5e1; color:#64748b; cursor:not-allowed;">
+                                            <i class="bi bi-lock-fill"></i> ร้านปิดชั่วคราว
+                                        </button>
+                                        <?php endif; ?>
                                     </div>
                                 </div>
                             </div>
@@ -1357,6 +1377,15 @@ function getTierBadge(int $rank): array {
 
         <!-- Mobile Hero & Search Card -->
         <div class="p-3">
+            <?php if (!$is_store_open): ?>
+            <div class="alert alert-danger border-0 rounded-4 shadow-sm d-flex align-items-center gap-2 mb-2 p-2.5" style="background:#fef2f2; border:1.5px solid #fecaca !important; color:#991b1b; font-size:0.82rem;">
+                <i class="bi bi-shop-window fs-5 text-danger flex-shrink-0"></i>
+                <div>
+                    <div class="fw-bold">🔴 ขณะนี้ร้านปิดให้บริการชั่วคราว</div>
+                    <div class="small"><?= htmlspecialchars($store_close_msg); ?></div>
+                </div>
+            </div>
+            <?php endif; ?>
             <div class="card border-0 rounded-4 shadow-sm p-3 text-white" style="background: linear-gradient(135deg, #4c1d95 0%, #6d28d9 50%, #7c3aed 100%);">
                 <div class="d-flex align-items-center justify-content-between mb-2">
                     <span class="badge bg-warning text-dark fw-bold rounded-pill px-2 py-1" style="font-size: 0.7rem;">🔥 พร้อมเสิร์ฟสดใหม่</span>
@@ -1441,9 +1470,15 @@ function getTierBadge(int $rank): array {
                                             <?= number_format($food['original_price'], 2); ?> ฿
                                         </div>
                                     <?php endif; ?>
+                                    <?php if ($is_store_open): ?>
                                     <a href="cart_add.php?id=<?= $food['food_id']; ?>" onclick="event.preventDefault(); handleAddToCartClick(<?= $food['food_id']; ?>, '<?= htmlspecialchars(addslashes($food['food_name']), ENT_QUOTES) ?>', <?= (float)$food['price'] ?>);" class="mobile-add-btn mt-2">
                                         <i class="bi bi-cart-plus-fill"></i> สั่งซื้อ
                                     </a>
+                                    <?php else: ?>
+                                    <button type="button" class="mobile-add-btn mt-2" disabled style="background:#cbd5e1; color:#64748b; cursor:not-allowed;">
+                                        <i class="bi bi-lock-fill"></i> ร้านปิด
+                                    </button>
+                                    <?php endif; ?>
                                 </div>
                             </div>
                         </div>
@@ -1588,7 +1623,10 @@ function getTierBadge(int $rank): array {
     
     <!-- Client-side filter & randomizer scripts -->
     <script>
-        const availableFoods = <?= json_encode($foods); ?>;
+        const availableFoods = <?= json_encode(array_map(function($f) {
+            $f['image_url'] = get_food_image_url($f['image'] ?? '');
+            return $f;
+        }, $foods), JSON_UNESCAPED_UNICODE); ?>;
         let currentRandomMode = 'all';
 
         function filterFoods() {
@@ -1674,7 +1712,7 @@ function getTierBadge(int $rank): array {
                 const randomIdx = Math.floor(Math.random() * pool.length);
                 const currentFood = pool[randomIdx];
                 spinnerText.innerText = currentFood.food_name;
-                spinnerImage.src = resolveFoodImgUrl(currentFood.image);
+                spinnerImage.src = resolveFoodImgUrl(currentFood);
                 counter++;
                 if (counter >= maxCycles) {
                     clearInterval(timer);
@@ -1687,10 +1725,14 @@ function getTierBadge(int $rank): array {
 
         const FOOD_IMAGE_BASE = <?= json_encode(get_food_image_base_url()); ?>;
         const FOOD_IMAGE_PLACEHOLDER = <?= json_encode(FOOD_IMAGE_PLACEHOLDER); ?>;
-        function resolveFoodImgUrl(img) {
-            if (!img) return FOOD_IMAGE_PLACEHOLDER;
-            if (img.startsWith('http://') || img.startsWith('https://')) return img;
-            const file = String(img).split('/').pop();
+        function resolveFoodImgUrl(foodOrImg) {
+            if (foodOrImg && typeof foodOrImg === 'object') {
+                if (foodOrImg.image_url) return foodOrImg.image_url;
+                foodOrImg = foodOrImg.image;
+            }
+            if (!foodOrImg) return FOOD_IMAGE_PLACEHOLDER;
+            if (foodOrImg.startsWith('http://') || foodOrImg.startsWith('https://')) return foodOrImg;
+            const file = String(foodOrImg).split('/').pop();
             return FOOD_IMAGE_BASE.replace(/\/+$/, '') + '/' + encodeURIComponent(file);
         }
 
@@ -1698,7 +1740,12 @@ function getTierBadge(int $rank): array {
             currentWinnerFoodId = food.food_id;
             document.getElementById('spinnerBox').classList.add('d-none');
             const resultBox = document.getElementById('resultBox');
-            document.getElementById('resultImage').src = resolveFoodImgUrl(food.image);
+            const resultImgEl = document.getElementById('resultImage');
+            resultImgEl.onerror = function() {
+                this.onerror = null;
+                this.src = FOOD_IMAGE_PLACEHOLDER;
+            };
+            resultImgEl.src = resolveFoodImgUrl(food);
             document.getElementById('resultTitle').innerText = food.food_name;
             document.getElementById('resultDesc').innerText = food.description || 'อาหารอร่อย สดใหม่ ทำสดๆ ร้อนๆ ทุกวัน';
             document.getElementById('resultPrice').innerText = parseFloat(food.price).toFixed(2) + ' ฿';
@@ -1759,7 +1806,7 @@ function getTierBadge(int $rank): array {
                 } else {
                     let html = '';
                     data.cartItems.forEach(item => {
-                        const imgUrl = resolveFoodImgUrl(item.image);
+                        const imgUrl = resolveFoodImgUrl(item);
                         const priceFormatted = parseFloat(item.effective_price || item.price).toFixed(2);
                         const isAvail = (item.is_available == 1);
                         const itemKey = item.item_key || item.food_id;
